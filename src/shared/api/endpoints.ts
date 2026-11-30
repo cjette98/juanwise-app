@@ -341,6 +341,15 @@ export const contentApi = {
   settings(): Promise<ApiContentSettings> {
     return request('/content/settings');
   },
+
+  /**
+   * The system pack's questions — what a student with no class plays, and
+   * what the server sizes their quiz levels by (custom questions included).
+   */
+  async systemQuestions(): Promise<ApiQuestion[]> {
+    const { items } = await request<{ items: ApiQuestion[] }>('/content/questions');
+    return items;
+  },
 };
 
 /* ---------------------------------------------------------------- progress */

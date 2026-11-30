@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  activitiesInLevel,
   applyAttemptToTrack,
   deductionFor,
+  isLocalTrack,
   nextAttemptSeq,
+  parseSlotMarker,
   scorePass,
+  slotMarker,
   slotStatus,
   triesLeft,
   type LocalTrack,
@@ -43,43 +47,102 @@ describe('slotStatus / triesLeft', () => {
 });
 
 describe('applyAttemptToTrack', () => {
+  const l1 = (...nums: number[]) => nums.map((n) => `1_${n}`);
+
   it('unlocks the next level when the 3rd fail exhausts the last slot', () => {
-    const track: LocalTrack = { ...empty, completed: [1, 2, 3, 4, 5], attempts: { 6: 2 }, failed: [6] };
+    const track: LocalTrack = { ...empty, completed: l1(1, 2, 3, 4, 5), attempts: { '1_6': 2 }, failed: ['1_6'] };
     const next = applyAttemptToTrack(track, 1, 6, false, 3);
-    expect(next.exhausted).toEqual([6]);
+    expect(next.exhausted).toEqual(['1_6']);
     expect(next.unlockedLevel).toBe(2);
-    expect(next.attempts[6]).toBe(3);
+    expect(next.attempts['1_6']).toBe(3);
   });
 
   it('does not unlock on a non-exhausting fail', () => {
-    const track: LocalTrack = { ...empty, completed: [1, 2, 3, 4, 5] };
+    const track: LocalTrack = { ...empty, completed: l1(1, 2, 3, 4, 5) };
     const next = applyAttemptToTrack(track, 1, 6, false, 1);
     expect(next.unlockedLevel).toBe(1);
-    expect(next.failed).toEqual([6]);
+    expect(next.failed).toEqual(['1_6']);
     expect(next.exhausted).toEqual([]);
   });
 
   it('keeps a completed slot completed after a later fail', () => {
-    const track: LocalTrack = { ...empty, completed: [1], attempts: { 1: 1 } };
+    const track: LocalTrack = { ...empty, completed: ['1_1'], attempts: { '1_1': 1 } };
     const next = applyAttemptToTrack(track, 1, 1, false, 2);
-    expect(next.completed).toEqual([1]);
+    expect(next.completed).toEqual(['1_1']);
     expect(next.failed).toEqual([]);
     expect(next.exhausted).toEqual([]);
   });
 
   it('a pass clears failed/exhausted and never regresses the unlock', () => {
-    const track: LocalTrack = { unlockedLevel: 3, completed: [], failed: [2], exhausted: [], attempts: { 2: 1 } };
+    const track: LocalTrack = { unlockedLevel: 3, completed: [], failed: ['1_2'], exhausted: [], attempts: { '1_2': 1 } };
     const next = applyAttemptToTrack(track, 1, 2, true, 2);
-    expect(next.completed).toEqual([2]);
+    expect(next.completed).toEqual(['1_2']);
     expect(next.failed).toEqual([]);
     expect(next.unlockedLevel).toBe(3);
-    expect(next.attempts[2]).toBe(2);
+    expect(next.attempts['1_2']).toBe(2);
   });
 
   it('caps the unlock at level 5', () => {
-    const track: LocalTrack = { ...empty, unlockedLevel: 5, completed: [25, 26, 27, 28, 29] };
+    const track: LocalTrack = { ...empty, unlockedLevel: 5, completed: ['5_1', '5_2', '5_3', '5_4', '5_5'] };
     const next = applyAttemptToTrack(track, 5, 6, true, 1);
     expect(next.unlockedLevel).toBe(5);
+  });
+
+  describe('with custom quiz questions', () => {
+    it('keeps a level of 8 shut until all 8 are finished', () => {
+      const track: LocalTrack = { ...empty, completed: l1(1, 2, 3, 4, 5, 6) };
+      const seventh = applyAttemptToTrack(track, 1, 7, true, 1, { 1: 8 });
+      expect(seventh.unlockedLevel).toBe(1);
+      const eighth = applyAttemptToTrack(seventh, 1, 8, false, 3, { 1: 8 });
+      expect(eighth.exhausted).toEqual(['1_8']);
+      expect(eighth.unlockedLevel).toBe(2);
+    });
+
+    it('never lets question 7 of a level stand in for question 1 of the next', () => {
+      const track: LocalTrack = { ...empty, unlockedLevel: 2, completed: l1(1, 2, 3, 4, 5, 6, 7) };
+      const next = applyAttemptToTrack(track, 1, 7, true, 1, { 1: 7 });
+      expect(next.completed).toContain('1_7');
+      expect(next.completed).not.toContain('2_1');
+      expect(next.unlockedLevel).toBe(2);
+    });
+
+    it('ignores a finished slot beyond N (a custom question since removed)', () => {
+      const track: LocalTrack = { ...empty, completed: [...l1(1, 2, 3, 4, 5), '1_7'] };
+      const next = applyAttemptToTrack(track, 1, 5, true, 1, { 1: 6 });
+      expect(next.unlockedLevel).toBe(1);
+    });
+
+    it('walks up through several sized levels', () => {
+      const track: LocalTrack = {
+        ...empty,
+        completed: [...l1(1, 2, 3, 4, 5, 6, 7), '2_1', '2_2', '2_3', '2_4', '2_5'],
+      };
+      const next = applyAttemptToTrack(track, 2, 6, true, 1, { 1: 7 });
+      expect(next.unlockedLevel).toBe(3);
+    });
+  });
+});
+
+describe('slot markers', () => {
+  it('round-trips a slot and rejects anything else', () => {
+    expect(slotMarker(3, 10)).toBe('3_10');
+    expect(parseSlotMarker('3_10')).toEqual({ level: 3, activityNum: 10 });
+    expect(parseSlotMarker('16')).toBeNull();
+    expect(parseSlotMarker('a_b')).toBeNull();
+    expect(parseSlotMarker('1_2_3')).toBeNull();
+  });
+
+  it('lists one level’s activity numbers', () => {
+    expect(activitiesInLevel(['1_7', '2_1', '1_2', '1_2', 'junk'], 1)).toEqual([2, 7]);
+    expect(activitiesInLevel(['1_7', '2_1'], 2)).toEqual([1]);
+  });
+
+  it('accepts only marker-shaped cached tracks', () => {
+    expect(isLocalTrack(empty)).toBe(true);
+    expect(isLocalTrack({ ...empty, completed: ['1_1'] })).toBe(true);
+    // A track cached by a build that used numeric ids.
+    expect(isLocalTrack({ ...empty, completed: [1, 2] })).toBe(false);
+    expect(isLocalTrack(null)).toBe(false);
   });
 });
 
