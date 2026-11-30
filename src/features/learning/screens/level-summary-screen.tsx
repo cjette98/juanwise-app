@@ -12,6 +12,7 @@ import { useLanguage, type TranslationKey } from '@/shared/i18n/language-context
 import { useSound } from '@/shared/audio/sound-context';
 import { getCategoryMeta } from '@/shared/content/category-meta';
 import { activityNaming } from '@/features/learning/lib/activity-naming';
+import { useClassContent } from '@/features/learning/context/class-content-context';
 
 type LevelMedal = 'gold' | 'silver' | 'bronze' | null;
 
@@ -44,14 +45,6 @@ function questionTypeKey(level: number): TranslationKey {
   if (level === 1) return 'typeMC';
   if (level <= 3) return 'typeID';
   return 'enumShort';
-}
-
-// Jigsaw piece count is determined by Activity number within the level
-// (Activity 1-2 = 6pcs, 3-4 = 9pcs, 5-6 = 12pcs) — see ActivityListScreen.tsx.
-function getJigsawPieceCount(activityNum: number) {
-  if (activityNum <= 2) return 6;
-  if (activityNum <= 4) return 9;
-  return 12;
 }
 
 // Per-activity timer duration by activity type (60 s for both since the
@@ -90,6 +83,9 @@ export default function LevelSummaryScreen() {
   const studentUid = params.viewStudentUid || (viewStudentName ? undefined : loggedInUid);
   const isReadOnly = !!readOnly;
   const { getFilteredResults } = useStudentResults();
+  // The cut the teacher chose for each activity (falls back to the 6/9/12 ramp),
+  // the same lookup the activity list uses, so the summary never disagrees with it.
+  const { getJigsawPieceCount } = useClassContent();
 
   // Every attempt (pass + fail) this student has made on this category /
   // level, oldest first — connected directly to what ActivityPlayScreen
@@ -223,7 +219,7 @@ export default function LevelSummaryScreen() {
             const p = a.passingAttempt;
             const typeLabel =
               activityType === 'jigsaw'
-                ? t('jigsawPcs', { n: getJigsawPieceCount(a.num) })
+                ? t('jigsawPcs', { n: getJigsawPieceCount(category, level, a.num) })
                 : t(questionTypeKey(level));
             const notStarted = !p && !a.firstAttempt;
             const statusText = p
