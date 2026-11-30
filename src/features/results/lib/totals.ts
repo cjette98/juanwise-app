@@ -17,7 +17,8 @@
 //
 // Pure on purpose (no React, no Expo), so it can be unit-tested.
 
-import { ACTIVITIES_PER_LEVEL, POINTS_PER_LEVEL, countedTime } from './game-limits';
+import { ACTIVITIES_PER_LEVEL, countedTime } from './game-limits';
+import { levelMaxPoints } from './quiz-sizes';
 
 /** The fields of a recorded attempt these totals read. */
 export interface ScoredAttempt {
@@ -151,10 +152,13 @@ export interface LevelScore {
 /**
  * The running score for one level of one game type, shown while the level is
  * still being played (Adjustment 3, item 5): "25 of 90 points, 2 of 6 done".
+ * `size` is the level's activity count — a quiz level's N with custom
+ * questions (see `quiz-sizes.ts`), 6 otherwise.
  */
 export function levelScore(
   entries: ScoredAttempt[],
   slot: { uid: string; category: string; activityType: 'quiz' | 'jigsaw'; level: number },
+  size: number = ACTIVITIES_PER_LEVEL,
 ): LevelScore {
   const inLevel = entries.filter(
     (e) =>
@@ -164,22 +168,24 @@ export function levelScore(
       e.level === slot.level,
   );
   const { totalPoints, completed } = totalsFor(inLevel);
-  return { points: totalPoints, maxPoints: POINTS_PER_LEVEL, done: completed, of: ACTIVITIES_PER_LEVEL };
+  return { points: totalPoints, maxPoints: levelMaxPoints(size), done: completed, of: size };
 }
 
 /**
- * The attempt that counts for each activity 1-6 of one level, by the same
- * canonical rule as the totals; null where the activity was never played.
- * Drives the per-activity strip on the Full Record (Correction 1, F5).
+ * The attempt that counts for each activity 1..`size` of one level (6, or a
+ * quiz level's N), by the same canonical rule as the totals; null where the
+ * activity was never played. Drives the per-activity strip on the Full Record
+ * (Correction 1, F5).
  */
 export function activitySlots<T extends ScoredAttempt>(
   entries: T[],
   slot: { category: string; activityType: 'quiz' | 'jigsaw'; level: number },
+  size: number = ACTIVITIES_PER_LEVEL,
 ): (T | null)[] {
   const inLevel = canonicalAttempts(
     entries.filter(
       (e) => e.category === slot.category && e.activityType === slot.activityType && e.level === slot.level,
     ),
   );
-  return Array.from({ length: ACTIVITIES_PER_LEVEL }, (_, i) => inLevel.find((e) => e.activityNum === i + 1) ?? null);
+  return Array.from({ length: size }, (_, i) => inLevel.find((e) => e.activityNum === i + 1) ?? null);
 }

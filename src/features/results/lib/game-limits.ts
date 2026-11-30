@@ -12,6 +12,11 @@
 // Combined: 5,400 pts, 21,600 sec (six hours). These were 900 and 3,600, which
 // counted 60 activities and let real records pass the cap (F3).
 //
+// These are the numbers for a pack with no custom quiz questions. A teacher
+// can add up to 4 questions to a quiz level (7..10), and each raises the
+// ceilings by 15 pts / 60 s — `quiz-sizes.ts` derives a pack's level sizes,
+// ceilings and trophy tiers, and equals these with no extras.
+//
 // Pure on purpose (no React, no Expo), so it can be unit-tested.
 
 export const POINTS_PER_ACTIVITY = 15;
