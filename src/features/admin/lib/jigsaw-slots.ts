@@ -2,7 +2,7 @@
 // console does it (juanwise-admin `features/jigsaw/jigsaw-screen.tsx`).
 //
 // A category holds pictures (`items`), each activity slot `"{level}_{num}"`
-// points at one, and each slot may pin a cut of 6, 9 or 12 pieces. Every save
+// points at one, and each slot may pin a cut of 6, 9, 12 or 24 pieces. Every save
 // sends all three together through `PUT .../jigsaws`, so these build the next
 // full set from the current one.
 //
@@ -19,12 +19,13 @@ export interface JigsawSet {
 
 export type ItemDetails = Omit<ApiJigsawItem, 'id' | 'imageUrl'>;
 
-export const PIECE_CHOICES: ApiJigsawPieceCount[] = [6, 9, 12];
+export const PIECE_CHOICES: ApiJigsawPieceCount[] = [6, 9, 12, 24];
 
 /** The board a cut is laid out on, as the puzzle screen draws it. */
 export function gridFor(pieces: ApiJigsawPieceCount): { rows: number; cols: number } {
   if (pieces === 6) return { rows: 2, cols: 3 };
   if (pieces === 9) return { rows: 3, cols: 3 };
+  if (pieces === 24) return { rows: 4, cols: 6 };
   return { rows: 3, cols: 4 };
 }
 

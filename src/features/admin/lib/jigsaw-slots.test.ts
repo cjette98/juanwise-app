@@ -20,6 +20,7 @@ describe('gridFor', () => {
     expect(gridFor(6)).toEqual({ rows: 2, cols: 3 });
     expect(gridFor(9)).toEqual({ rows: 3, cols: 3 });
     expect(gridFor(12)).toEqual({ rows: 3, cols: 4 });
+    expect(gridFor(24)).toEqual({ rows: 4, cols: 6 });
   });
 });
 

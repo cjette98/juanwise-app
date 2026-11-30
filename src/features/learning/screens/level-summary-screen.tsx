@@ -14,7 +14,7 @@ import {
   levelMedalForPoints,
   type LevelMedal,
 } from '@/features/results/lib/quiz-sizes';
-import { useLevelSize } from '@/features/learning/context/class-content-context';
+import { useClassContent, useLevelSize } from '@/features/learning/context/class-content-context';
 import { tokens } from '@/shared/theme/tokens';
 import { useLanguage, type TranslationKey } from '@/shared/i18n/language-context';
 import { useSound } from '@/shared/audio/sound-context';
@@ -43,14 +43,6 @@ function questionTypeKey(level: number): TranslationKey {
   if (level === 1) return 'typeMC';
   if (level <= 3) return 'typeID';
   return 'enumShort';
-}
-
-// Jigsaw piece count is determined by Activity number within the level
-// (Activity 1-2 = 6pcs, 3-4 = 9pcs, 5-6 = 12pcs) — see ActivityListScreen.tsx.
-function getJigsawPieceCount(activityNum: number) {
-  if (activityNum <= 2) return 6;
-  if (activityNum <= 4) return 9;
-  return 12;
 }
 
 // Per-activity timer duration by activity type (60 s for both since the
@@ -92,6 +84,9 @@ export default function LevelSummaryScreen() {
   // 6, or a quiz level's N with the teacher's custom questions.
   const size = useLevelSize(category, activityType, level);
   const maxPoints = levelMaxPoints(size);
+  // The cut the teacher chose for each activity (falls back to the 6/9/12 ramp),
+  // the same lookup the activity list uses, so the summary never disagrees with it.
+  const { getJigsawPieceCount } = useClassContent();
 
   // Every attempt (pass + fail) this student has made on this category /
   // level, oldest first — connected directly to what ActivityPlayScreen
@@ -224,7 +219,7 @@ export default function LevelSummaryScreen() {
             const p = a.passingAttempt;
             const typeLabel =
               activityType === 'jigsaw'
-                ? t('jigsawPcs', { n: getJigsawPieceCount(a.num) })
+                ? t('jigsawPcs', { n: getJigsawPieceCount(category, level, a.num) })
                 : t(questionTypeKey(level));
             const notStarted = !p && !a.firstAttempt;
             const statusText = p

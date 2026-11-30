@@ -578,6 +578,7 @@ const en = {
   addPoolAnswerBtn: '+ Add a Pool Answer',
   correctAnswerLabel: 'Correct Answer',
   correctAnswerPlaceholder: 'Correct answer...',
+  sameAnswerBothLanguages: 'Same answer in English and Tagalog',
   otherAcceptedLabel: 'Other Accepted Answers',
   otherAcceptedPlaceholder: 'Other answer {n}',
   addAcceptedBtn: '+ Add an Accepted Answer',
@@ -671,6 +672,9 @@ const en = {
   puzzleNumShort: 'Puzzle {num}',
   quizPlaySubtitle: '{type} · {difficulty} · Question {num}',
   scoringAnswer: 'Checking your answer…',
+  // Answer Mode: the 10-second window to change or confirm an answer.
+  confirmAnswerBtn: 'Confirm answer',
+  answerWindowHint: 'Change your answer or confirm · {n}s',
   scoringPuzzle: 'Puzzle complete — scoring it now…',
   levelSubtitle: '{label} · {mode}',
 
@@ -1339,6 +1343,7 @@ const tl: Record<TranslationKey, string> = {
   addPoolAnswerBtn: '+ Magdagdag ng Pool Answer',
   correctAnswerLabel: 'Tamang Sagot',
   correctAnswerPlaceholder: 'Tamang sagot...',
+  sameAnswerBothLanguages: 'Parehong sagot sa Ingles at Tagalog',
   otherAcceptedLabel: 'Iba pang Tinatanggap na Sagot',
   otherAcceptedPlaceholder: 'Ibang sagot {n}',
   addAcceptedBtn: '+ Magdagdag ng Tinatanggap na Sagot',
@@ -1432,6 +1437,8 @@ const tl: Record<TranslationKey, string> = {
   puzzleNumShort: 'Puzzle {num}',
   quizPlaySubtitle: '{type} · {difficulty} · Tanong {num}',
   scoringAnswer: 'Sinusuri ang iyong sagot…',
+  confirmAnswerBtn: 'Kumpirmahin ang sagot',
+  answerWindowHint: 'Palitan o kumpirmahin ang sagot · {n}s',
   scoringPuzzle: 'Buo na ang puzzle — binibilang na ang puntos…',
   levelSubtitle: '{label} · {mode}',
 
