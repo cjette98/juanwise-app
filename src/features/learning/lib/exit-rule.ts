@@ -15,11 +15,19 @@ export function decideExit({ inPlay, started }: { inPlay: boolean; started: bool
 }
 
 /**
- * Whether the player has started answering a quiz question. A multiple-choice
- * tap submits on the spot, so there is nothing in between; typed answers count
- * from the first character.
+ * Whether the player has started answering a quiz question. Typed answers count
+ * from the first character. A multiple-choice question counts once a choice is
+ * picked: with Answer Mode a tap no longer submits, it opens the 10-second
+ * confirm window, and walking out of that window is walking out of a started
+ * answer. `answerPending` is that open window, for every question type.
  */
-export function quizAnswerStarted(type: ApiQuestionType, textAnswer: string, enumAnswers: string[]): boolean {
+export function quizAnswerStarted(
+  type: ApiQuestionType,
+  textAnswer: string,
+  enumAnswers: string[],
+  answerPending = false,
+): boolean {
+  if (answerPending) return true;
   if (type === 'identification') return textAnswer.trim().length > 0;
   if (type === 'enumeration') return enumAnswers.some((a) => a.trim().length > 0);
   return false;

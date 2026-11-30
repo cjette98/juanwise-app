@@ -20,6 +20,16 @@ import { useLanguage, type TranslationKey } from '@/shared/i18n/language-context
 import { difficultyLabelKey } from '@/features/learning/lib/activity-list-model';
 import { useSound } from '@/shared/audio/sound-context';
 import { getCategoryMeta } from '@/shared/content/category-meta';
+import {
+  IDLE_WINDOW,
+  confirmAnswer,
+  isPending,
+  justConfirmed,
+  selectAnswer,
+  tickWindow,
+  type AnswerWindow,
+} from '@/features/learning/lib/answer-window';
+import { AnswerConfirmBar } from '@/features/learning/components/answer-confirm-bar';
 
 function shuffleChoices(choices: string[]) {
   const arr = [...choices];
@@ -124,6 +134,15 @@ export default function ActivityPlayScreen() {
    * again; the grading is local anyway — the server only decides the points.
    */
   const [picked, setPicked] = useState<{ value: string; correct: boolean } | null>(null);
+  /**
+   * Answer Mode: a choice (or a Submit on a typed answer) opens a 10-second
+   * window to change or confirm it; `picked` above is only set once it is
+   * confirmed. The ref is the source of truth so two confirms landing in the
+   * same frame (a double tap, the window and the clock running out together)
+   * see each other and submit once; the state copy is what renders.
+   */
+  const [answerWindow, setAnswerWindow] = useState<AnswerWindow>(IDLE_WINDOW);
+  const answerWindowRef = useRef<AnswerWindow>(IDLE_WINDOW);
   const [ranOutOfTime, setRanOutOfTime] = useState(false);
   /** Set when the server has no try left, so the way out is never guarded again. */
   const [closed, setClosed] = useState(false);
@@ -139,6 +158,8 @@ export default function ActivityPlayScreen() {
     setEnumAnswers(Array(requiredAnswers).fill(''));
     setTextAnswer('');
     setPicked(null);
+    answerWindowRef.current = IDLE_WINDOW;
+    setAnswerWindow(IDLE_WINDOW);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [questionSignature, requiredAnswers]);
 
@@ -249,35 +270,87 @@ export default function ActivityPlayScreen() {
       }
       Alert.alert(t('notRecordedTitle'), errorMessage(err, t('notRecordedAnswerMsg')));
       setPicked(null);
+      closeWindow();
       setPhase('question');
     } finally {
       setSubmitting(false);
     }
   };
 
-  const handleAnswer = (given: string) => {
-    if (phase !== 'question' || submitting) return;
+  /**
+   * Submits the confirmed answer: grading, sound, timer stop and the result
+   * call happen here exactly as they used to on the tap. Typed answers are read
+   * as they are now, not as they were when Submit opened the window — the
+   * boxes stay editable for those 10 seconds.
+   *
+   * `clockResult` is the 60 s clock's own reading when it ran out with an
+   * answer chosen: that answer still counts as given, at the full 60 s.
+   */
+  const submitAnswer = (selection: string, clockResult?: ActivityTimerResult) => {
+    const timerResult = clockResult ?? timerRef.current?.stop();
+    if (!timerResult) return;
+    const answeredInTime = { ...timerResult, timedOut: false };
+    if (q.type === 'enumeration') {
+      const { correctCount, passed } = checkEnumerationAnswers(enumAnswers);
+      // Mark and sound the answer on this frame; the pop-up follows when the
+      // server has scored it.
+      setPicked({ value: enumAnswers.join('|'), correct: passed });
+      playSfx(passed ? 'correct' : 'wrong');
+      void recordAttempt(answeredInTime, passed, false, correctCount);
+      return;
+    }
+    const given = q.type === 'identification' ? textAnswer : selection;
     const correct = isCorrect(given);
-    // Mark and sound the answer on this frame; the pop-up follows when the
-    // server has scored it.
     setPicked({ value: given, correct });
     playSfx(correct ? 'correct' : 'wrong');
-    const timerResult = timerRef.current?.stop();
-    if (!timerResult) return;
-    void recordAttempt(timerResult, correct, false);
+    void recordAttempt(answeredInTime, correct, false);
   };
 
-  // Enumeration: submits all filled tabs at once.
-  const handleSubmitEnumeration = () => {
+  /** Every window change goes through here; the pending → confirmed edge submits, once. */
+  const moveWindow = (next: AnswerWindow, clockResult?: ActivityTimerResult) => {
+    const prev = answerWindowRef.current;
+    if (next === prev) return;
+    answerWindowRef.current = next;
+    setAnswerWindow(next);
+    if (justConfirmed(prev, next) && next.status === 'confirmed') submitAnswer(next.selection, clockResult);
+  };
+
+  /** Drops an open window without submitting it (walked out, or the save failed). */
+  function closeWindow() {
+    answerWindowRef.current = IDLE_WINDOW;
+    setAnswerWindow(IDLE_WINDOW);
+  }
+
+  // The countdown's timeout outlives the render that set it, and a typed answer
+  // can change in that second — so it calls the latest `moveWindow`, which
+  // reads the latest inputs.
+  const moveWindowRef = useRef(moveWindow);
+  useEffect(() => {
+    moveWindowRef.current = moveWindow;
+  });
+
+  // Choosing a multiple-choice answer only selects it (no colour, no sound);
+  // a typed answer's Submit does the same. Neither submits until confirmed.
+  const handleSelect = (selection: string) => {
+    if (phase !== 'question' || submitting || picked) return;
+    moveWindow(selectAnswer(answerWindowRef.current, selection));
+  };
+
+  const handleConfirm = () => {
     if (phase !== 'question' || submitting) return;
-    const { correctCount, passed } = checkEnumerationAnswers(enumAnswers);
-    setPicked({ value: enumAnswers.join('|'), correct: passed });
-    playSfx(passed ? 'correct' : 'wrong');
-    const timerResult = timerRef.current?.stop();
-    if (!timerResult) return;
-
-    void recordAttempt(timerResult, passed, false, correctCount);
+    moveWindow(confirmAnswer(answerWindowRef.current, 'button'));
   };
+
+  // One second per tick, and only while the question is up — the same rule
+  // as the 60 s clock, which is paused in every other phase. Keyed on the
+  // seconds left, not the selection, so changing the answer does not restart
+  // the second already under way.
+  const windowSecondsLeft = isPending(answerWindow) ? answerWindow.secondsLeft : null;
+  useEffect(() => {
+    if (windowSecondsLeft === null || phase !== 'question') return;
+    const id = setTimeout(() => moveWindowRef.current(tickWindow(answerWindowRef.current)), 1000);
+    return () => clearTimeout(id);
+  }, [windowSecondsLeft, phase]);
 
   const updateEnumAnswer = (index: number, value: string) => {
     setEnumAnswers((prev) => {
@@ -289,6 +362,12 @@ export default function ActivityPlayScreen() {
 
   const handleExpire = (timerResult: ActivityTimerResult) => {
     if (phase === 'success' || phase === 'incorrect') return;
+    // An answer waiting in the confirm window was given in time; submit it
+    // rather than calling the attempt a time-out.
+    if (isPending(answerWindowRef.current)) {
+      moveWindow(confirmAnswer(answerWindowRef.current, 'clock'), timerResult);
+      return;
+    }
     playSfx('wrong');
     const correctCount =
       q.type === 'enumeration' ? checkEnumerationAnswers(enumAnswers).correctCount : undefined;
@@ -298,8 +377,9 @@ export default function ActivityPlayScreen() {
   // Every way out while the question is up (Back button, Android back, iOS
   // swipe) lands here. Leaving before starting an answer records nothing and
   // the next visit starts a fresh timer; leaving a started answer counts as a
-  // failed attempt, as before (Adjustment 3, item 2).
-  const answerStarted = quizAnswerStarted(q.type, textAnswer, enumAnswers);
+  // failed attempt, as before (Adjustment 3, item 2). An answer waiting in the
+  // confirm window is a started one, whatever the question type.
+  const answerStarted = quizAnswerStarted(q.type, textAnswer, enumAnswers, isPending(answerWindow));
   const exitCorrectCount = q.type === 'enumeration' ? checkEnumerationAnswers(enumAnswers).correctCount : undefined;
   useExitGuard(phase === 'question' && !closed, () => {
     if (submitting) return 'stay';
@@ -307,6 +387,8 @@ export default function ActivityPlayScreen() {
       timerRef.current?.stop();
       return 'leave';
     }
+    // The chosen answer is not submitted: walking out is a failed try.
+    closeWindow();
     const timerResult = timerRef.current?.stop();
     if (timerResult) void recordAttempt(timerResult, false, false, exitCorrectCount);
     return 'stay';
@@ -321,6 +403,7 @@ export default function ActivityPlayScreen() {
   };
 
   const filledCount = enumAnswers.filter((a) => a.trim()).length;
+  const answerPending = isPending(answerWindow);
   /**
    * "Activity Complete (Incorrect)" was the title whether the clock ran out,
    * the answer was wrong or the student walked out. The client asked that a
@@ -405,13 +488,18 @@ export default function ActivityPlayScreen() {
               <View style={styles.choicesWrap}>
                 {choices.map((choice, i) => {
                   const isPicked = picked?.value === choice;
-                  // Green or red the instant it is tapped; the others fade so
-                  // the marked one is unmistakable, and nothing stays tappable.
-                  const tint = isPicked
+                  // Selected but not confirmed: filled in the category colour,
+                  // which says "chosen" without giving away right or wrong.
+                  const isSelected = !picked && answerWindow.status === 'pending' && answerWindow.selection === choice;
+                  // Green or red the instant it is confirmed; the others fade
+                  // so the marked one is unmistakable, and nothing stays tappable.
+                  const tint: { line: string; fill: string; ink: string; chip?: string } | null = isPicked
                     ? picked.correct
                       ? { line: tokens.color.success, fill: tokens.color.successSoft, ink: tokens.color.successInk }
                       : { line: tokens.color.danger, fill: tokens.color.dangerSoft, ink: tokens.color.dangerInk }
-                    : null;
+                    : isSelected
+                      ? { line: headerColor, fill: headerColor, ink: tokens.color.onDark, chip: tokens.color.onDarkChip }
+                      : null;
                   return (
                     <TouchableOpacity
                       key={choice}
@@ -421,13 +509,13 @@ export default function ActivityPlayScreen() {
                         tint && { backgroundColor: tint.fill },
                         picked && !isPicked && styles.choiceRowFaded,
                       ]}
-                      onPress={() => handleAnswer(choice)}
+                      onPress={() => handleSelect(choice)}
                       disabled={!!picked || submitting}
                       activeOpacity={0.75}
                       accessibilityRole="button"
-                      accessibilityState={{ disabled: !!picked, selected: isPicked }}
+                      accessibilityState={{ disabled: !!picked, selected: isPicked || isSelected }}
                     >
-                      <View style={[styles.choiceChip, { backgroundColor: tint?.line ?? headerColor }]}>
+                      <View style={[styles.choiceChip, { backgroundColor: tint?.chip ?? tint?.line ?? headerColor }]}>
                         {isPicked ? (
                           <Icon
                             name={picked.correct ? 'check' : 'close'}
@@ -456,14 +544,16 @@ export default function ActivityPlayScreen() {
                   placeholder={t('typeYourAnswer')}
                   placeholderTextColor={tokens.color.inkFaint}
                 />
-                <Button
-                  label={t('submitBtn')}
-                  onPress={() => handleAnswer(textAnswer)}
-                  disabled={!!picked || submitting}
-                  color={cat.base}
-                  shadowColor={cat.dark}
-                  style={styles.fullWidthButton}
-                />
+                {!answerPending && (
+                  <Button
+                    label={t('submitBtn')}
+                    onPress={() => handleSelect(textAnswer)}
+                    disabled={!!picked || submitting}
+                    color={cat.base}
+                    shadowColor={cat.dark}
+                    style={styles.fullWidthButton}
+                  />
+                )}
               </View>
             )}
 
@@ -487,15 +577,26 @@ export default function ActivityPlayScreen() {
                     />
                   </View>
                 ))}
-                <Button
-                  label={t('submitCompleteAnswer')}
-                  onPress={handleSubmitEnumeration}
-                  disabled={!!picked || submitting}
-                  color={cat.base}
-                  shadowColor={cat.dark}
-                  style={styles.fullWidthButton}
-                />
+                {!answerPending && (
+                  <Button
+                    label={t('submitCompleteAnswer')}
+                    onPress={() => handleSelect(enumAnswers.join('|'))}
+                    disabled={!!picked || submitting}
+                    color={cat.base}
+                    shadowColor={cat.dark}
+                    style={styles.fullWidthButton}
+                  />
+                )}
               </View>
+            )}
+            {answerWindow.status === 'pending' && !picked && (
+              <AnswerConfirmBar
+                secondsLeft={answerWindow.secondsLeft}
+                onConfirm={handleConfirm}
+                disabled={submitting}
+                color={cat.base}
+                shadowColor={cat.dark}
+              />
             )}
             {submitting && (
               <View style={styles.scoringRow}>

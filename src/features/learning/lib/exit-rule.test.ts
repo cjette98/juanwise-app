@@ -21,8 +21,18 @@ describe('decideExit', () => {
 });
 
 describe('quizAnswerStarted', () => {
-  it('never counts a multiple-choice question as started, since a tap submits it', () => {
+  it('does not count a multiple-choice question before a choice is picked', () => {
     expect(quizAnswerStarted('multiple-choice', '', [])).toBe(false);
+    expect(quizAnswerStarted('multiple-choice', '', [], false)).toBe(false);
+  });
+
+  it('counts a multiple-choice question once a choice waits in the confirm window', () => {
+    expect(quizAnswerStarted('multiple-choice', '', [], true)).toBe(true);
+  });
+
+  it('counts any open confirm window as started, even with the boxes emptied', () => {
+    expect(quizAnswerStarted('identification', '', [], true)).toBe(true);
+    expect(quizAnswerStarted('enumeration', '', ['', ''], true)).toBe(true);
   });
 
   it('counts an identification answer once something is typed', () => {
