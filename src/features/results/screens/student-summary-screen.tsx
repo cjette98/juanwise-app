@@ -16,7 +16,10 @@ import {
   TrophyBadge,
 } from '@/shared/components/ui';
 import { tokens, categoryColor } from '@/shared/theme/tokens';
-import { useStudentResults, ActivityResult, activitySlots, getCanonicalAttempts, isPass, netPoints, totalsFor, triesAt, TROPHY_TIERS, Trophy, COMBINED_MAX_POINTS } from '@/features/results/context/student-results-context';
+import { useStudentResults, ActivityResult, activitySlots, getCanonicalAttempts, isPass, netPoints, totalsFor, triesAt } from '@/features/results/context/student-results-context';
+import { ceilingsFor, computeTrophy, levelMaxPoints, levelMedalForPoints, levelSize, totalQuizActivities } from '@/features/results/lib/quiz-sizes';
+import { ACTIVITIES_PER_LEVEL, LEVELS_PER_TYPE } from '@/features/results/lib/game-limits';
+import { useClassContent } from '@/features/learning/context/class-content-context';
 import { CATEGORY_META } from '@/shared/content/category-meta';
 import { useLanguage, type TranslationKey } from '@/shared/i18n/language-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
@@ -24,19 +27,12 @@ import { activityNaming } from '@/features/learning/lib/activity-naming';
 import { readableColumn } from '@/shared/theme/layout';
 
 const LEVELS = [1, 2, 3, 4, 5];
+/** Jigsaws in one category: always 6 per level. */
+const ACTIVITIES_PER_TYPE = ACTIVITIES_PER_LEVEL * LEVELS_PER_TYPE;
 const ACTIVITY_TYPES: { key: 'quiz' | 'jigsaw'; labelKey: TranslationKey; icon: IconName }[] = [
   { key: 'quiz', labelKey: 'gameTypeQuiz', icon: 'quiz' },
   { key: 'jigsaw', labelKey: 'gameTypeJigsaw', icon: 'puzzle' },
 ];
-
-type Medal = 'gold' | 'silver' | 'bronze' | null;
-
-function medalForPoints(points: number): Medal {
-  if (points >= 75) return 'gold';
-  if (points >= 50) return 'silver';
-  if (points >= 25) return 'bronze';
-  return null;
-}
 
 function formatTime(seconds: number) {
   const s = Math.max(0, Math.round(seconds));
@@ -59,17 +55,15 @@ const PACE_META: Record<'fast' | 'steady' | 'needs-support', { labelKey: Transla
   'needs-support': { labelKey: 'paceNeedsSupport', color: tokens.color.medalBronze, icon: 'lightbulb' },
 };
 
-function computeTrophy(totalPoints: number, totalTimeUsed: number): Trophy {
-  for (const tier of TROPHY_TIERS) {
-    if (totalPoints >= tier.minPoints && totalTimeUsed <= tier.maxTimeSeconds) return tier.trophy;
-  }
-  return null;
-}
-
 // The same canonical-attempt rule as the leaderboard and Level Summary
-// (lib/totals.ts), so a level's points here add up to the board's.
-function levelStats(attempts: ActivityResult[], slot: { category: string; activityType: 'quiz' | 'jigsaw'; level: number }) {
-  const slots = activitySlots(attempts, slot);
+// (lib/totals.ts), so a level's points here add up to the board's. `size` is
+// the level's activity count: 6, or a quiz level's N with custom questions.
+function levelStats(
+  attempts: ActivityResult[],
+  slot: { category: string; activityType: 'quiz' | 'jigsaw'; level: number },
+  size: number,
+) {
+  const slots = activitySlots(attempts, slot, size);
   const inLevel = attempts.filter(
     (a) => a.category === slot.category && a.activityType === slot.activityType && a.level === slot.level,
   );
@@ -82,7 +76,8 @@ function levelStats(attempts: ActivityResult[], slot: { category: string; activi
     totalPoints,
     totalTime: totalTimeSec,
     attempted: slots.some(Boolean),
-    medal: medalForPoints(totalPoints),
+    medal: levelMedalForPoints(totalPoints, levelMaxPoints(size)),
+    size,
   };
 }
 
@@ -92,6 +87,8 @@ export default function StudentSummaryScreen() {
   // `board` is the leaderboard tab the record was opened from, so its card is highlighted.
   const { studentName, uid, board } = useLocalSearchParams<{ studentName: string; uid?: string; board?: 'quiz' | 'jigsaw' }>();
   const { getFilteredResults, ready } = useStudentResults();
+  // The class's pack: custom quiz questions raise level sizes and ceilings.
+  const { quizSizes } = useClassContent();
 
   const [expandedCategory, setExpandedCategory] = useState<string | null>(null);
   const [activeType, setActiveType] = useState<Record<string, 'quiz' | 'jigsaw'>>({});
@@ -109,7 +106,7 @@ export default function StudentSummaryScreen() {
   // History feed, which shows every attempt including retries.
   const overallTotals = useMemo(() => {
     const { totalPoints, totalTimeSec: totalTimeUsed, completed: attempts } = totalsFor(allAttempts);
-    const trophy = computeTrophy(totalPoints, totalTimeUsed);
+    const trophy = computeTrophy(totalPoints, totalTimeUsed, quizSizes);
     const starsSum = getCanonicalAttempts(allAttempts).filter(isPass).reduce((sum, a) => {
       const stars = a.medal === 'gold' ? 3 : a.medal === 'silver' ? 2 : a.medal === 'bronze' ? 1 : 0;
       return sum + stars;
@@ -118,7 +115,7 @@ export default function StudentSummaryScreen() {
     const pace: 'fast' | 'steady' | 'needs-support' =
       trophy === 'gold' ? 'fast' : trophy === 'silver' ? 'steady' : 'needs-support';
     return { totalPoints, totalTimeUsed, attempts, trophy, avgStars, pace };
-  }, [allAttempts]);
+  }, [allAttempts, quizSizes]);
 
   // One per game, so the record reads the same as the leaderboard tab it was
   // opened from: the Quiz board ranks quiz points only, the Jigsaw board
@@ -187,7 +184,7 @@ export default function StudentSummaryScreen() {
           </Card>
           <Card style={styles.statCard}>
             <Icon name="star" size={20} color={tokens.color.gold} filled />
-            <BodyStrong>{overallTotals.totalPoints}/{COMBINED_MAX_POINTS}</BodyStrong>
+            <BodyStrong>{overallTotals.totalPoints}/{ceilingsFor(quizSizes).maxPoints}</BodyStrong>
             <Caption>{t('totalPointsLabel')}</Caption>
           </Card>
           <Card style={styles.statCard}>
@@ -328,7 +325,12 @@ export default function StudentSummaryScreen() {
                             <Icon name={type.icon} size={13} color={tokens.color.inkMuted} />
                             <Caption>
                               {tt.completed > 0 || tt.failedAttempts > 0
-                                ? t('categoryTypeLine', { points: tt.totalPoints, done: tt.completed, time: formatTime(tt.totalTimeSec) })
+                                ? t('categoryTypeLine', {
+                                    points: tt.totalPoints,
+                                    done: tt.completed,
+                                    total: type.key === 'quiz' ? totalQuizActivities(quizSizes, { category: c.key }) : ACTIVITIES_PER_TYPE,
+                                    time: formatTime(tt.totalTimeSec),
+                                  })
                                 : t('noActivityShort')}
                             </Caption>
                           </View>
@@ -365,7 +367,11 @@ export default function StudentSummaryScreen() {
                       </View>
 
                       {LEVELS.map((lvl) => {
-                        const stats = levelStats(allAttempts, { category: c.key, activityType: currentType, level: lvl });
+                        const stats = levelStats(
+                          allAttempts,
+                          { category: c.key, activityType: currentType, level: lvl },
+                          levelSize(currentType, quizSizes, c.key, lvl),
+                        );
                         return (
                           <TouchableOpacity
                             key={lvl}
@@ -377,7 +383,7 @@ export default function StudentSummaryScreen() {
                               <Caption style={styles.levelRowLabel}>{t('levelNum', { n: lvl })}</Caption>
                               {stats.attempted && (
                                 <View style={styles.levelRowProgress}>
-                                  <ProgressBar value={stats.passedCount / 6} color={catColor} height={6} />
+                                  <ProgressBar value={stats.passedCount / stats.size} color={catColor} height={6} />
                                 </View>
                               )}
                               {stats.attempted && (
@@ -401,7 +407,7 @@ export default function StudentSummaryScreen() {
                             {stats.attempted ? (
                               <View style={styles.levelRowStats}>
                                 <MedalBadge tier={stats.medal} size={15} mutedColor={tokens.color.inkDisabled} />
-                                <Caption style={styles.levelRowStat}>{t('passedOfSix', { passed: stats.passedCount })}</Caption>
+                                <Caption style={styles.levelRowStat}>{t('passedOfSix', { passed: stats.passedCount, total: stats.size })}</Caption>
                                 <BodyStrong style={styles.levelRowPoints}>{t('pointsSuffixShort', { points: stats.totalPoints })}</BodyStrong>
                                 <Caption style={styles.levelRowStatSmall}>{formatTime(stats.totalTime)}</Caption>
                                 <Icon name="chevronRight" size={16} color={tokens.color.inkFaint} />

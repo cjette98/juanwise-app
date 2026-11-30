@@ -4,7 +4,7 @@ import { useExitGuard } from '@/features/learning/lib/use-exit-guard';
 import { View, StyleSheet, TouchableOpacity, Modal, ScrollView, ActivityIndicator, Alert } from 'react-native';
 import { TextInput } from '@/shared/components/ui/capped-text';
 import { useGameProgress } from '@/features/learning/context/game-progress-context';
-import { useClassContent } from '@/features/learning/context/class-content-context';
+import { useClassContent, useLevelSize } from '@/features/learning/context/class-content-context';
 import ActivityTimer, { ActivityTimerHandle, ActivityTimerResult } from '@/shared/components/activity-timer';
 import { isPass, levelScore, starsForMedal, useStudentResults } from '@/features/results/context/student-results-context';
 import { useUser } from '@/features/auth/context/user-context';
@@ -65,10 +65,12 @@ export default function ActivityPlayScreen() {
   const { recordOutcome, refresh: refreshProgress } = useGameProgress();
   const { addResult, results } = useStudentResults();
   const { name: studentName, uid } = useUser();
+  // 6, or the level's N with the teacher's custom questions.
+  const levelSizeNow = useLevelSize(category, 'quiz', level);
   // The level's running score, shown on every result pop-up (Adjustment 3, item 5).
   const levelNow = useMemo(
-    () => levelScore(results, { uid, category, activityType: 'quiz', level }),
-    [results, uid, category, level],
+    () => levelScore(results, { uid, category, activityType: 'quiz', level }, levelSizeNow),
+    [results, uid, category, level, levelSizeNow],
   );
   // Content and the app-wide "Mini-Lesson" toggle both come from the content
   // module now, so an admin's edit reaches every student's device.
@@ -543,7 +545,7 @@ export default function ActivityPlayScreen() {
               )}
               <Body style={styles.detailLine}>{t('detailCategory', { label })}</Body>
               <Body style={styles.detailLine}>{t('detailActivityTypeQuiz', { type: questionTypeLabel(q.type) })}</Body>
-              <Body style={styles.detailLine}>{t('detailQuestionCount', { num: activityNum, level })}</Body>
+              <Body style={styles.detailLine}>{t('detailQuestionCount', { num: activityNum, total: levelSizeNow, level })}</Body>
               <BodyStrong style={styles.detailLine}>{t('levelScoreLine', { points: levelNow.points, max: levelNow.maxPoints, done: levelNow.done, of: levelNow.of })}</BodyStrong>
               {queued && <Caption style={styles.queuedLine}>{t('offlineQueuedNote')}</Caption>}
             </View>
@@ -581,7 +583,7 @@ export default function ActivityPlayScreen() {
               )}
               <Body style={styles.detailLine}>{t('detailCategory', { label })}</Body>
               <Body style={styles.detailLine}>{t('detailActivityTypeQuiz', { type: questionTypeLabel(q.type) })}</Body>
-              <Body style={styles.detailLine}>{t('detailQuestionCount', { num: activityNum, level })}</Body>
+              <Body style={styles.detailLine}>{t('detailQuestionCount', { num: activityNum, total: levelSizeNow, level })}</Body>
               <BodyStrong style={styles.detailLine}>{t('levelScoreLine', { points: levelNow.points, max: levelNow.maxPoints, done: levelNow.done, of: levelNow.of })}</BodyStrong>
               {queued && <Caption style={styles.queuedLine}>{t('offlineQueuedNote')}</Caption>}
             </View>
