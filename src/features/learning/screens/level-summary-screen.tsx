@@ -7,21 +7,19 @@ import { toNum, toBool } from '@/shared/lib/params';
 import { Screen, ScreenHeader, Card, Button, Icon, MedalBadge, Pill, StarRow, H3, Body, BodyStrong, Caption, Label } from '@/shared/components/ui';
 import { MAX_ATTEMPTS } from '@/features/learning/lib/attempt-rules';
 import { timeBudgetFor } from '@/features/results/lib/game-limits';
+import {
+  activityNumbers,
+  firstAttemptPace,
+  levelMaxPoints,
+  levelMedalForPoints,
+  type LevelMedal,
+} from '@/features/results/lib/quiz-sizes';
+import { useClassContent, useLevelSize } from '@/features/learning/context/class-content-context';
 import { tokens } from '@/shared/theme/tokens';
 import { useLanguage, type TranslationKey } from '@/shared/i18n/language-context';
 import { useSound } from '@/shared/audio/sound-context';
 import { getCategoryMeta } from '@/shared/content/category-meta';
 import { activityNaming } from '@/features/learning/lib/activity-naming';
-import { useClassContent } from '@/features/learning/context/class-content-context';
-
-type LevelMedal = 'gold' | 'silver' | 'bronze' | null;
-
-function medalForPoints(points: number): LevelMedal {
-  if (points >= 75) return 'gold';
-  if (points >= 50) return 'silver';
-  if (points >= 25) return 'bronze';
-  return null;
-}
 
 function medalLabelKey(medal: LevelMedal): TranslationKey {
   if (medal === 'gold') return 'goldMedal';
@@ -83,6 +81,9 @@ export default function LevelSummaryScreen() {
   const studentUid = params.viewStudentUid || (viewStudentName ? undefined : loggedInUid);
   const isReadOnly = !!readOnly;
   const { getFilteredResults } = useStudentResults();
+  // 6, or a quiz level's N with the teacher's custom questions.
+  const size = useLevelSize(category, activityType, level);
+  const maxPoints = levelMaxPoints(size);
   // The cut the teacher chose for each activity (falls back to the 6/9/12 ramp),
   // the same lookup the activity list uses, so the summary never disagrees with it.
   const { getJigsawPieceCount } = useClassContent();
@@ -99,7 +100,7 @@ export default function LevelSummaryScreen() {
   );
 
   const perActivity = useMemo(() => {
-    return [1, 2, 3, 4, 5, 6].map((num) => {
+    return activityNumbers(size).map((num) => {
       const forActivity = attempts.filter((a) => a.activityNum === num);
       const firstAttempt = forActivity[0] || null;
       // The attempt that actually unlocked this activity.
@@ -113,11 +114,11 @@ export default function LevelSummaryScreen() {
         firstAttemptCorrect: !!firstAttempt && isPass(firstAttempt),
       };
     });
-  }, [attempts]);
+  }, [attempts, size]);
 
   const allComplete = perActivity.every((a) => !!a.passingAttempt || a.exhausted);
 
-  // Fanfare once when the summary opens with all 6 finished — the ref keeps
+  // Fanfare once when the summary opens with all of them finished — the ref keeps
   // later re-renders (results refreshing) from replaying it. A teacher viewing
   // a student's summary did not just finish anything, so it stays quiet.
   const { playSfx } = useSound();
@@ -131,19 +132,18 @@ export default function LevelSummaryScreen() {
 
   const totalPoints = Math.max(0, perActivity.reduce((sum, a) => sum + a.netPoints, 0));
   const totalTime = perActivity.reduce((sum, a) => sum + (a.passingAttempt?.timeUsed ?? 0), 0);
-  const totalTimeCap = maxTimePerActivity(activityType) * 6;
-  const levelMedal = medalForPoints(totalPoints);
+  const totalTimeCap = maxTimePerActivity(activityType) * size;
+  const levelMedal = levelMedalForPoints(totalPoints, maxPoints);
 
   const firstAttemptCorrectCount = perActivity.filter((a) => a.firstAttemptCorrect).length;
-  const firstAttemptWrongCount = 6 - firstAttemptCorrectCount;
+  const firstAttemptWrongCount = size - firstAttemptCorrectCount;
 
-  const classification = t(
-    firstAttemptCorrectCount >= 5 ? 'classFast' : firstAttemptCorrectCount >= 3 ? 'classModerate' : 'classSlow',
-  );
+  const pace = firstAttemptPace(firstAttemptCorrectCount, size);
+  const classification = t(pace === 'fast' ? 'classFast' : pace === 'moderate' ? 'classModerate' : 'classSlow');
   // Same thresholds as `classification` — only the bolt icon's tint changes
   // per tier now, instead of an ⚡ / 🙂 / 🐢 emoji.
   const classificationTint =
-    firstAttemptCorrectCount >= 5 ? tokens.color.success : firstAttemptCorrectCount >= 3 ? tokens.color.warning : tokens.color.danger;
+    pace === 'fast' ? tokens.color.success : pace === 'moderate' ? tokens.color.warning : tokens.color.danger;
 
   const handleProceed = () => {
     if (level < 5) {
@@ -176,7 +176,7 @@ export default function LevelSummaryScreen() {
           </View>
           <View style={styles.medalTextWrap}>
             <BodyStrong style={styles.medalLabelText}>{t(medalLabelKey(levelMedal))}</BodyStrong>
-            <Caption style={styles.medalPointsText}>{t('pointsOutOfNinety', { points: totalPoints })}</Caption>
+            <Caption style={styles.medalPointsText}>{t('pointsOutOfNinety', { points: totalPoints, max: maxPoints })}</Caption>
           </View>
         </View>
       </ScreenHeader>
@@ -186,7 +186,7 @@ export default function LevelSummaryScreen() {
           <Card style={styles.statCard}>
             <Icon name="star" size={20} color={tokens.color.gold} filled />
             <BodyStrong>{totalPoints}</BodyStrong>
-            <Caption>{t('pointsOutOf', { max: 90 })}</Caption>
+            <Caption>{t('pointsOutOf', { max: maxPoints })}</Caption>
           </Card>
           <Card style={styles.statCard}>
             <Icon name="clock" size={20} color={tokens.color.inkMuted} />
@@ -195,7 +195,7 @@ export default function LevelSummaryScreen() {
           </Card>
           <Card style={styles.statCard}>
             <Icon name="check" size={20} color={tokens.color.success} strokeWidth={3} />
-            <BodyStrong>{firstAttemptCorrectCount}/6</BodyStrong>
+            <BodyStrong>{firstAttemptCorrectCount}/{size}</BodyStrong>
             <Caption>{t('firstAttemptStat')}</Caption>
           </Card>
         </View>
@@ -208,7 +208,7 @@ export default function LevelSummaryScreen() {
             <Label>{t('learnerClassification')}</Label>
             <H3>{classification}</H3>
             <Caption>
-              {t('firstAttemptBreakdown', { correct: firstAttemptCorrectCount, wrong: firstAttemptWrongCount })}
+              {t('firstAttemptBreakdown', { correct: firstAttemptCorrectCount, wrong: firstAttemptWrongCount, total: size })}
             </Caption>
           </View>
         </Card>

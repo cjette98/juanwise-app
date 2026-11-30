@@ -1,23 +1,39 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { progressApi, readCache, writeCache, type ApiProgressTrack } from '@/shared/api';
+import { clearCache, progressApi, readCache, writeCache, type ApiProgressTrack } from '@/shared/api';
 import { useUser } from '@/features/auth/context/user-context';
 import { useClass } from '@/features/teacher/context/class-context';
 import { useStudentResults } from '@/features/results/context/student-results-context';
-import { applyAttemptToTrack, type LocalTrack } from '../lib/attempt-rules';
+import { useClassContent } from './class-content-context';
+import {
+  activitiesInLevel,
+  applyAttemptToTrack,
+  isLocalTrack,
+  parseSlotMarker,
+  slotMarker,
+  type LevelSizes,
+  type LocalTrack,
+} from '../lib/attempt-rules';
+import { LEVELS_PER_TYPE } from '@/features/results/lib/game-limits';
+import { levelSize } from '@/features/results/lib/quiz-sizes';
 
 /**
  * Unlock state, now owned by the server.
  *
- * The unlock rule — all 6 activities in a level, passed or out of attempts, open the next, capped at 5 —
- * lives in juanwise-be `progress.repository.ts`, so it cannot be tampered with
+ * The unlock rule — all of a level's activities (6, or a quiz level's N with
+ * custom questions), passed or out of attempts, open the next, capped at 5 —
+ * lives in juanwise-be `progress-rules.ts`, so it cannot be tampered with
  * client-side, and progress survives a reinstall or a change of device.
  *
  * Reads stay synchronous against a local mirror of the fetched tracks: the
  * Level Map and Activity List render straight from it, exactly as they did when
- * this was in-memory React state.
+ * this was in-memory React state. Slots are kept as the server's
+ * `"{level}_{activityNum}"` markers.
  */
-const ACTIVITIES_PER_LEVEL = 6;
-const PROGRESS_CACHE_KEY = 'progress';
+// `v2`: tracks cached under the old key held `(level - 1) * 6 + n` ids, which
+// collide once a level has a 7th question. They are never read back; the
+// server's tracks replace them on the first refresh.
+const PROGRESS_CACHE_KEY = 'progress-v2';
+const LEGACY_PROGRESS_CACHE_KEY = 'progress';
 
 type TrackKey = string; // `${category}_${activityType}`
 
@@ -25,32 +41,32 @@ type TrackMap = Record<TrackKey, LocalTrack>;
 
 const makeKey = (category: string, activityType: string): TrackKey => `${category}_${activityType}`;
 
-/** `"3_4"` (level 3, activity 4) → global id 16. */
-function toGlobalId(slot: string): number | null {
-  const [level, activityNum] = slot.split('_').map(Number);
-  if (!Number.isFinite(level) || !Number.isFinite(activityNum)) return null;
-  return (level - 1) * ACTIVITIES_PER_LEVEL + activityNum;
-}
-
-function toAttempts(raw: Record<string, number>): Record<number, number> {
-  const out: Record<number, number> = {};
-  for (const [slot, used] of Object.entries(raw)) {
-    const id = toGlobalId(slot);
-    if (id !== null) out[id] = used;
-  }
-  return out;
-}
+const markers = (list: string[] | undefined) => (list ?? []).filter((m) => parseSlotMarker(m) !== null);
 
 function toLocal(tracks: ApiProgressTrack[]): TrackMap {
   const out: TrackMap = {};
   for (const track of tracks) {
+    const attempts: Record<string, number> = {};
+    for (const [slot, used] of Object.entries(track.attempts ?? {})) {
+      if (parseSlotMarker(slot)) attempts[slot] = used;
+    }
     out[makeKey(track.category, track.activityType)] = {
       unlockedLevel: track.unlockedLevel,
-      completed: track.completedActivities.map(toGlobalId).filter((id): id is number => id !== null),
-      failed: track.failedActivities.map(toGlobalId).filter((id): id is number => id !== null),
-      exhausted: (track.exhaustedActivities ?? []).map(toGlobalId).filter((id): id is number => id !== null),
-      attempts: toAttempts(track.attempts ?? {}),
+      completed: markers(track.completedActivities),
+      failed: markers(track.failedActivities),
+      exhausted: markers(track.exhaustedActivities),
+      attempts,
     };
+  }
+  return out;
+}
+
+/** A cached map, keeping only tracks in the current shape. */
+function fromCache(cached: unknown): TrackMap | null {
+  if (!cached || typeof cached !== 'object') return null;
+  const out: TrackMap = {};
+  for (const [key, track] of Object.entries(cached)) {
+    if (isLocalTrack(track)) out[key] = track;
   }
   return out;
 }
@@ -59,11 +75,11 @@ const EMPTY_TRACK: LocalTrack = { unlockedLevel: 1, completed: [], failed: [], e
 
 type GameProgressContextType = {
   ready: boolean;
-  /** Completed activity ids within `level`, as the Activity List expects. */
+  /** Completed activity numbers (1..N) within `level`. */
   getProgress: (categoryKey: string, activityType: string, level: number) => number[];
-  /** Attempted-but-not-yet-passed ids within `level` — the red cards. */
+  /** Attempted-but-not-yet-passed activity numbers within `level` — the red cards. */
   getFailed: (categoryKey: string, activityType: string, level: number) => number[];
-  /** Out-of-attempts ids within `level` — locked cards that still count toward the 6. */
+  /** Out-of-attempts activity numbers within `level` — locked cards that still count toward the level. */
   getExhausted: (categoryKey: string, activityType: string, level: number) => number[];
   /** Attempts already used on one activity (0-3). */
   getAttemptsUsed: (categoryKey: string, activityType: string, level: number, activityNum: number) => number;
@@ -87,6 +103,7 @@ const GameProgressContext = createContext<GameProgressContextType | undefined>(u
 export function GameProgressProvider({ children }: { children: React.ReactNode }) {
   const { signedIn, ready: userReady, uid } = useUser();
   const { classId } = useClass();
+  const { quizSizes } = useClassContent();
   const [tracks, setTracks] = useState<TrackMap>({});
   const [ready, setReady] = useState(false);
   const mounted = useRef(true);
@@ -119,7 +136,8 @@ export function GameProgressProvider({ children }: { children: React.ReactNode }
         setReady(true);
         return;
       }
-      const cached = await readCache<TrackMap>(`${PROGRESS_CACHE_KEY}:${uid}`);
+      clearCache(`${LEGACY_PROGRESS_CACHE_KEY}:${uid}`);
+      const cached = fromCache(await readCache<unknown>(`${PROGRESS_CACHE_KEY}:${uid}`));
       if (cached && mounted.current) setTracks(cached);
       await refresh();
       if (mounted.current) setReady(true);
@@ -139,16 +157,13 @@ export function GameProgressProvider({ children }: { children: React.ReactNode }
     [tracks],
   );
 
-  const inLevel = (ids: number[], level: number) =>
-    ids.filter((id) => Math.ceil(id / ACTIVITIES_PER_LEVEL) === level);
-
   const getProgress: GameProgressContextType['getProgress'] = useCallback(
-    (categoryKey, activityType, level) => inLevel(trackFor(categoryKey, activityType).completed, level),
+    (categoryKey, activityType, level) => activitiesInLevel(trackFor(categoryKey, activityType).completed, level),
     [trackFor],
   );
 
   const getFailed: GameProgressContextType['getFailed'] = useCallback(
-    (categoryKey, activityType, level) => inLevel(trackFor(categoryKey, activityType).failed, level),
+    (categoryKey, activityType, level) => activitiesInLevel(trackFor(categoryKey, activityType).failed, level),
     [trackFor],
   );
 
@@ -163,13 +178,13 @@ export function GameProgressProvider({ children }: { children: React.ReactNode }
   );
 
   const getExhausted: GameProgressContextType['getExhausted'] = useCallback(
-    (categoryKey, activityType, level) => inLevel(trackFor(categoryKey, activityType).exhausted, level),
+    (categoryKey, activityType, level) => activitiesInLevel(trackFor(categoryKey, activityType).exhausted, level),
     [trackFor],
   );
 
   const getAttemptsUsed: GameProgressContextType['getAttemptsUsed'] = useCallback(
     (categoryKey, activityType, level, activityNum) =>
-      trackFor(categoryKey, activityType).attempts[(level - 1) * ACTIVITIES_PER_LEVEL + activityNum] ?? 0,
+      trackFor(categoryKey, activityType).attempts[slotMarker(level, activityNum)] ?? 0,
     [trackFor],
   );
 
@@ -180,10 +195,15 @@ export function GameProgressProvider({ children }: { children: React.ReactNode }
   const recordOutcome: GameProgressContextType['recordOutcome'] = useCallback(
     (categoryKey, activityType, level, activityNum, passed, attemptSeq, options) => {
       const key = makeKey(categoryKey, activityType);
+      const sizes: Record<number, number> = {};
+      for (let lvl = 1; lvl <= LEVELS_PER_TYPE; lvl += 1) {
+        sizes[lvl] = levelSize(activityType, quizSizes, categoryKey, lvl);
+      }
+      const levelSizes: LevelSizes = sizes;
       setTracks((prev) => {
         const next = {
           ...prev,
-          [key]: applyAttemptToTrack(prev[key] ?? EMPTY_TRACK, level, activityNum, passed, attemptSeq),
+          [key]: applyAttemptToTrack(prev[key] ?? EMPTY_TRACK, level, activityNum, passed, attemptSeq, levelSizes),
         };
         writeCache(`${PROGRESS_CACHE_KEY}:${uid}`, next);
         return next;
@@ -192,7 +212,7 @@ export function GameProgressProvider({ children }: { children: React.ReactNode }
       // outbox would replace the optimistic track with state missing it.
       if (!options?.queued) void refresh();
     },
-    [uid, refresh],
+    [uid, refresh, quizSizes],
   );
 
   const value = useMemo<GameProgressContextType>(

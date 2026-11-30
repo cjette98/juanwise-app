@@ -16,7 +16,9 @@ import { NO_SUGGESTIONS_INPUT_PROPS, Text, TextInput } from '@/shared/components
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { useUser } from '@/features/auth/context/user-context';
-import { useStudentResults, totalsFor, CATEGORY_MAX_POINTS } from '@/features/results/context/student-results-context';
+import { useStudentResults, totalsFor } from '@/features/results/context/student-results-context';
+import { ceilingsFor } from '@/features/results/lib/quiz-sizes';
+import { useClassContent } from '@/features/learning/context/class-content-context';
 import { useLanguage } from '@/shared/i18n/language-context';
 import { errorMessage } from '@/shared/api';
 import { useRouter } from 'expo-router';
@@ -116,6 +118,8 @@ export default function ProfileScreen() {
     logout,
   } = useUser();
   const { results } = useStudentResults();
+  // Custom quiz questions in the class's pack raise a category's ceiling.
+  const { quizSizes } = useClassContent();
   const isTeacher = role === 'teacher' || role === 'admin';
   const AVATAR_OPTIONS = isTeacher ? TEACHER_AVATAR_OPTIONS : STUDENT_AVATAR_OPTIONS;
 
@@ -453,7 +457,7 @@ export default function ProfileScreen() {
                     <Caption>{categoryTotals.get(key) || 0} {t('ptsSuffix')}</Caption>
                   </View>
                   <ProgressBar
-                    value={(categoryTotals.get(key) || 0) / CATEGORY_MAX_POINTS}
+                    value={(categoryTotals.get(key) || 0) / ceilingsFor(quizSizes, key).maxPoints}
                     color={categoryColor(key).base}
                   />
                 </View>

@@ -97,7 +97,7 @@ describe('translate', () => {
   });
 
   it('accepts numbers as well as strings', () => {
-    expect(translate('detailQuestionCount', { num: 3, level: 2 })).toBe(
+    expect(translate('detailQuestionCount', { num: 3, total: 6, level: 2 })).toBe(
       'Question #: 3 of 6 · Level 2/5',
     );
   });

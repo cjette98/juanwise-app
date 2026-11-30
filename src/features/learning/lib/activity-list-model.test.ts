@@ -39,6 +39,19 @@ describe('getPrimaryActivityAction with exhausted activities', () => {
   });
 });
 
+describe('getPrimaryActivityAction with custom quiz questions', () => {
+  it('continues into the custom questions after the first six', () => {
+    expect(getPrimaryActivityAction([1, 2, 3, 4, 5, 6], 1, 'quiz', 8)).toMatchObject({
+      kind: 'activity',
+      activityNum: 7,
+    });
+  });
+
+  it('goes to the summary once all N are finished', () => {
+    expect(getPrimaryActivityAction([1, 2, 3, 4, 5, 6, 7, 8], 1, 'quiz', 8)).toMatchObject({ kind: 'summary' });
+  });
+});
+
 describe('level difficulty', () => {
   it('keeps the ramp the jigsaw guide opacity reads', () => {
     expect(getLevelDifficultyKey(1)).toBe('Easy');

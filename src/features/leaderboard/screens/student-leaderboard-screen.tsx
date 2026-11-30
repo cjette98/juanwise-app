@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { View, TouchableOpacity, StyleSheet, ScrollView, Modal } from 'react-native';
 import {
   Screen,
@@ -23,12 +23,11 @@ import { useLanguage, type TranslationKey } from '@/shared/i18n/language-context
 import { beatsPercent } from '@/features/leaderboard/percentile';
 import { boardForType, findMine, isTiedAt, toBoardRows, type Board, type BoardRow } from '@/features/leaderboard/board';
 import {
-  TROPHY_TIERS,
   Trophy,
-  COMBINED_MAX_POINTS,
-  COMBINED_MAX_TIME_SECONDS,
   LearnerPace,
 } from '@/features/results/context/student-results-context';
+import { ceilingsFor, trophyTiersFor } from '@/features/results/lib/quiz-sizes';
+import { useClassContent } from '@/features/learning/context/class-content-context';
 import { useUser } from '@/features/auth/context/user-context';
 import { useClass } from '@/features/teacher/context/class-context';
 import { analyticsApi, type ApiTrophy, type ApiPace } from '@/shared/api';
@@ -158,6 +157,11 @@ export default function StudentLeaderboardScreen() {
   const paceLabel = (pace: LearnerPace) => t(PACE_META[pace].labelKey);
   const statsLine = useStatsLine();
   const { uid } = useUser();
+  // The tiers are fractions of the pack's ceilings, which custom quiz
+  // questions raise (the server judges trophies by the same pack).
+  const { quizSizes } = useClassContent();
+  const trophyTiers = useMemo(() => trophyTiersFor(quizSizes), [quizSizes]);
+  const ceilings = useMemo(() => ceilingsFor(quizSizes), [quizSizes]);
   const { classId, ready: classReady } = useClass();
   const [rows, setRows] = useState<BoardRow[]>([]);
   const [board, setBoard] = useState<Board>('points');
@@ -265,18 +269,18 @@ export default function StudentLeaderboardScreen() {
             <Card style={styles.legendCard}>
               <BodyStrong style={styles.legendTitle}>{t('trophyGuideIntroNoFilter')}</BodyStrong>
               <Caption style={styles.legendFoot}>{t('trophySameEverywhere')}</Caption>
-              {TROPHY_TIERS.map((tier) => (
+              {trophyTiers.map((tier) => (
                 <View key={tier.trophy} style={styles.legendRow}>
                   <Caption style={styles.legendRowDetailStrong}>{t(TIER_NAME_KEY[tier.trophy])}</Caption>
                   <Caption style={styles.legendRowDetail}>
-                    {t('legendPointsTimeLabel', { points: tier.minPoints, time: tier.timeLabel })}
+                    {t('legendPointsTimeLabel', { points: Math.ceil(tier.minPoints), time: tier.timeLabel })}
                   </Caption>
                 </View>
               ))}
               <Caption style={styles.legendFoot}>
                 {t('legendMaxPossible', {
-                  points: COMBINED_MAX_POINTS,
-                  seconds: COMBINED_MAX_TIME_SECONDS.toLocaleString(),
+                  points: ceilings.maxPoints,
+                  seconds: ceilings.maxTimeSec.toLocaleString(),
                 })}
               </Caption>
 

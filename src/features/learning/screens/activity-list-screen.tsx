@@ -1,7 +1,8 @@
 import React from 'react';
 import { Image, View, TouchableOpacity, StyleSheet, ScrollView, type ImageSourcePropType, type ViewStyle } from 'react-native';
 import { useGameProgress } from '@/features/learning/context/game-progress-context';
-import { useClassContent } from '@/features/learning/context/class-content-context';
+import { useClassContent, useLevelSize } from '@/features/learning/context/class-content-context';
+import { activityNumbers } from '@/features/results/lib/quiz-sizes';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { toNum } from '@/shared/lib/params';
 import {
@@ -39,13 +40,19 @@ export default function ActivityListScreen() {
   const { getProgress, getFailed, getExhausted, getAttemptsUsed } = useGameProgress();
   const { results } = useStudentResults();
   const { uid } = useUser();
+  // 6, or a quiz level's N with the teacher's custom questions.
+  const size = useLevelSize(category, activityType, level);
   // The level's running score while it is being played (Adjustment 3, item 5).
-  const levelNow = levelScore(results, {
-    uid,
-    category,
-    activityType: activityType === 'jigsaw' ? 'jigsaw' : 'quiz',
-    level,
-  });
+  const levelNow = levelScore(
+    results,
+    {
+      uid,
+      category,
+      activityType: activityType === 'jigsaw' ? 'jigsaw' : 'quiz',
+      level,
+    },
+    size,
+  );
   // The admin console sets the cut per activity; unset ones keep the ramp that
   // used to be hardcoded here.
   const { getJigsawPieceCount, getEffectiveQuestion, getEffectiveCategoryContent } = useClassContent();
@@ -58,18 +65,17 @@ export default function ActivityListScreen() {
   const diffLabel = t(difficultyLabelKey(diffKey));
   const diffColor = difficultyColor(level);
   const label = t(getCategoryMeta(category).labelKey) || params.label;
-  // Quiz cards read "Question 1-6", jigsaw cards "Puzzle 1-6" (item 4.4).
+  // Quiz cards read "Question 1-N", jigsaw cards "Puzzle 1-6" (item 4.4).
   const naming = activityNaming(activityType);
 
-  const activities = [1, 2, 3, 4, 5, 6].map((num) => {
-    const globalId = (level - 1) * 6 + num;
-    const isDone = completed.includes(globalId);
+  const activities = activityNumbers(size).map((num) => {
+    const isDone = completed.includes(num);
     const attemptsUsed = getAttemptsUsed(category, activityType, level, num);
     const status = slotStatus(isDone, attemptsUsed);
     // A slot the server (or the local mirror) closed after 3 fails is exhausted
     // even if the cached attempt count lags; it never shows as "retry".
-    const isExhausted = !isDone && (status === 'exhausted' || exhausted.includes(globalId));
-    const isFailed = !isDone && !isExhausted && failed.includes(globalId);
+    const isExhausted = !isDone && (status === 'exhausted' || exhausted.includes(num));
+    const isFailed = !isDone && !isExhausted && failed.includes(num);
     const left = triesLeft(attemptsUsed);
     const pieceCount = getJigsawPieceCount(category, level, num);
     const isJigsaw = activityType === 'jigsaw';
@@ -85,7 +91,6 @@ export default function ActivityListScreen() {
 
     return {
       num,
-      globalId,
       isDone,
       isFailed,
       isExhausted,
@@ -124,6 +129,7 @@ export default function ActivityListScreen() {
     activities.filter((activity) => activity.isDone || activity.isExhausted).map((activity) => activity.num),
     level,
     activityType,
+    size,
   );
 
   const handlePrimaryAction = () => {
@@ -156,9 +162,9 @@ export default function ActivityListScreen() {
       >
         <View style={styles.progressRow}>
           <View style={styles.progressBarWrap}>
-            <ProgressBar value={doneCount / 6} color={tokens.color.gold} />
+            <ProgressBar value={doneCount / size} color={tokens.color.gold} />
           </View>
-          <Caption style={styles.progressCount}>{t('doneOfSixShort', { done: doneCount })}</Caption>
+          <Caption style={styles.progressCount}>{t('doneOfSixShort', { done: doneCount, total: size })}</Caption>
         </View>
         <Caption style={styles.levelScore}>
           {t('levelScoreLine', { points: levelNow.points, max: levelNow.maxPoints, done: levelNow.done, of: levelNow.of })}
@@ -167,7 +173,7 @@ export default function ActivityListScreen() {
 
       <ScrollView contentContainerStyle={styles.list}>
         <Label style={styles.sectionLabel}>
-          {doneCount === 6 ? t('levelCompleteLabel') : t('chooseAnActivity')}
+          {doneCount >= size ? t('levelCompleteLabel') : t('chooseAnActivity')}
         </Label>
         <View style={styles.activityList}>
           {activities.map((act) => {

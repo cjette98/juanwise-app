@@ -482,6 +482,13 @@ const en = {
   defaultBadge: 'Default',
   removeCustomQuestionTitle: 'Remove the Custom Question?',
   removeCustomQuestionMsg: 'This will revert to the default question for Activity {num}.',
+  addedQuestionBadge: 'Added',
+  addQuestionBtn: 'Add question {num}',
+  customQuestionsNote: 'Quiz mode only. Each level has 6 questions; you can add up to {max} in all. Added questions count fully toward unlocking, points, medals and trophies.',
+  customQuestionsFull: 'This level has the most questions it can have ({max}).',
+  deleteCustomQuestionTitle: 'Delete Question {num}?',
+  deleteCustomQuestionMsg: 'Question {num} will be removed from this level, which will then have {remaining} questions. This cannot be undone.',
+  customQuestionDeletedMsg: 'Question deleted.',
 
   // --- Admin — jigsaw content ---
   jigsawContentTitle: 'Jigsaw Pictures & Mini-Lessons',
@@ -649,11 +656,11 @@ const en = {
   errUploadFailed: 'The image could not be uploaded. Please try again.',
 
   // --- Level map extras ---
-  doneOfSix: '{done} of 6 done',
+  doneOfSix: '{done} of {total} done',
 
   // --- Activity list extras ---
   picturePuzzleTitle: '{label} Picture Puzzle',
-  doneOfSixShort: '{done} of 6',
+  doneOfSixShort: '{done} of {total}',
   triesLeftOne: '1 try left',
   triesLeftMany: '{n} tries left',
   outOfTries: 'No tries left',
@@ -678,7 +685,7 @@ const en = {
   detailCategory: 'Category: {label}',
   detailActivityTypeQuiz: 'Activity Type: Quiz ({type})',
   detailActivityTypeJigsaw: 'Activity Type: Jigsaw Puzzle',
-  detailQuestionCount: 'Question #: {num} of 6 · Level {level}/5',
+  detailQuestionCount: 'Question #: {num} of {total} · Level {level}/5',
   detailPuzzleCount: 'Puzzle #: {num} of 6 · Level {level}/5',
   enumHelper: 'Fill in the {required} boxes below ({filled}/{required} filled)',
   headerLevelTitle: '{label} — Level {level}',
@@ -690,10 +697,10 @@ const en = {
 
   // --- Level summary extras ---
   noMedalYet: '— No Medal Yet',
-  pointsOutOfNinety: '{points} / 90 points',
+  pointsOutOfNinety: '{points} / {max} points',
   ofSeconds: 'of {seconds}s',
   firstAttemptStat: '1st-Attempt',
-  firstAttemptBreakdown: 'First-Attempt Correct: {correct}/6 · Wrong: {wrong}/6',
+  firstAttemptBreakdown: 'First-Attempt Correct: {correct}/{total} · Wrong: {wrong}/{total}',
   typeMC: 'MC',
   typeID: 'ID',
   pointsSuffixShort: '{points} pts',
@@ -724,8 +731,8 @@ const en = {
   viewHistoryToggle: 'History (All Activities)',
   historyRowQuestion: 'Level {level} · Question {num} · {date}',
   historyRowPuzzle: 'Level {level} · Puzzle {num} · {date}',
-  categoryTypeLine: '{points} pts · {done}/30 done · {time}',
-  passedOfSix: '{passed}/6',
+  categoryTypeLine: '{points} pts · {done}/{total} done · {time}',
+  passedOfSix: '{passed}/{total}',
   gameDoneTime: '{done} done · {time}',
   gameDonePoints: '{done} done · {points} pts',
   avgSecondsValue: '{avg}s avg',
@@ -1240,6 +1247,13 @@ const tl: Record<TranslationKey, string> = {
   defaultBadge: 'Default',
   removeCustomQuestionTitle: 'Alisin ang Custom na Tanong?',
   removeCustomQuestionMsg: 'Babalik ito sa default na tanong para sa Activity {num}.',
+  addedQuestionBadge: 'Idinagdag',
+  addQuestionBtn: 'Magdagdag ng tanong {num}',
+  customQuestionsNote: 'Para sa Quiz mode lamang. May 6 na tanong ang bawat level; maaari itong dagdagan hanggang {max} lahat. Buong binibilang ang mga idinagdag na tanong sa pagbukas ng level, puntos, medalya at tropeo.',
+  customQuestionsFull: 'Puno na ang level na ito ({max} na tanong).',
+  deleteCustomQuestionTitle: 'Burahin ang Tanong {num}?',
+  deleteCustomQuestionMsg: 'Aalisin ang Tanong {num} sa level na ito, kaya {remaining} na tanong na lamang ang matitira. Hindi na ito maibabalik.',
+  customQuestionDeletedMsg: 'Nabura ang tanong.',
 
   // --- Admin — jigsaw content ---
   jigsawContentTitle: 'Jigsaw Pictures & Mini-Lessons',
@@ -1407,11 +1421,11 @@ const tl: Record<TranslationKey, string> = {
   errUploadFailed: 'Hindi na-upload ang larawan. Subukan ulit.',
 
   // --- Level map extras ---
-  doneOfSix: '{done} sa 6 tapos na',
+  doneOfSix: '{done} sa {total} tapos na',
 
   // --- Activity list extras ---
   picturePuzzleTitle: 'Picture Puzzle ng {label}',
-  doneOfSixShort: '{done} sa 6',
+  doneOfSixShort: '{done} sa {total}',
   triesLeftOne: '1 subok na lang',
   triesLeftMany: '{n} subok pa',
   outOfTries: 'Wala nang subok',
@@ -1435,7 +1449,7 @@ const tl: Record<TranslationKey, string> = {
   detailCategory: 'Kategorya: {label}',
   detailActivityTypeQuiz: 'Uri ng Gawain: Quiz ({type})',
   detailActivityTypeJigsaw: 'Uri ng Gawain: Jigsaw Puzzle',
-  detailQuestionCount: 'Tanong #: {num} sa 6 · Level {level}/5',
+  detailQuestionCount: 'Tanong #: {num} sa {total} · Level {level}/5',
   detailPuzzleCount: 'Puzzle #: {num} sa 6 · Level {level}/5',
   enumHelper: 'Punuan ang {required} kahon sa ibaba ({filled}/{required} napunuan)',
   headerLevelTitle: '{label} — Level {level}',
@@ -1447,10 +1461,10 @@ const tl: Record<TranslationKey, string> = {
 
   // --- Level summary extras ---
   noMedalYet: '— Walang Medal Pa',
-  pointsOutOfNinety: '{points} / 90 puntos',
+  pointsOutOfNinety: '{points} / {max} puntos',
   ofSeconds: 'sa {seconds}s',
   firstAttemptStat: 'Unang Subok',
-  firstAttemptBreakdown: 'Tamang Unang Subok: {correct}/6 · Mali: {wrong}/6',
+  firstAttemptBreakdown: 'Tamang Unang Subok: {correct}/{total} · Mali: {wrong}/{total}',
   typeMC: 'MC',
   typeID: 'ID',
   pointsSuffixShort: '{points} puntos',
@@ -1481,8 +1495,8 @@ const tl: Record<TranslationKey, string> = {
   viewHistoryToggle: 'Kasaysayan (Lahat ng Gawain)',
   historyRowQuestion: 'Level {level} · Tanong {num} · {date}',
   historyRowPuzzle: 'Level {level} · Puzzle {num} · {date}',
-  categoryTypeLine: '{points} puntos · {done}/30 natapos · {time}',
-  passedOfSix: '{passed}/6',
+  categoryTypeLine: '{points} puntos · {done}/{total} natapos · {time}',
+  passedOfSix: '{passed}/{total}',
   gameDoneTime: '{done} natapos · {time}',
   gameDonePoints: '{done} natapos · {points} puntos',
   avgSecondsValue: '{avg}s avg',

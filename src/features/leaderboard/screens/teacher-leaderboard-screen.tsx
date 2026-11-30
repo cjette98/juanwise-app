@@ -23,14 +23,13 @@ import { typeScale } from '@/shared/theme/typography';
 import {
   useStudentResults,
   ResultFilter,
-  TROPHY_TIERS,
   Trophy,
   LearnerPace,
-  COMBINED_MAX_POINTS,
-  COMBINED_MAX_TIME_SECONDS,
   averageTriesToPass,
   getCanonicalAttempts,
 } from '@/features/results/context/student-results-context';
+import { ceilingsFor, trophyTiersFor } from '@/features/results/lib/quiz-sizes';
+import { useClassContent } from '@/features/learning/context/class-content-context';
 import { formatDuration, paceTone } from '@/features/leaderboard/teacher-leaderboard-format';
 import { boardForType, isTiedAt, toBoardRows, type Board, type BoardRow } from '@/features/leaderboard/board';
 import { useClass } from '@/features/teacher/context/class-context';
@@ -140,6 +139,11 @@ export default function TeacherLeaderboardScreen() {
   const { t } = useLanguage();
   const { getFilteredResults, clearResults } = useStudentResults();
   const { classId } = useClass();
+  // The tiers are fractions of the pack's ceilings, which custom quiz
+  // questions raise (the server judges trophies by the same pack).
+  const { quizSizes } = useClassContent();
+  const trophyTiers = useMemo(() => trophyTiersFor(quizSizes), [quizSizes]);
+  const ceilings = useMemo(() => ceilingsFor(quizSizes), [quizSizes]);
   // Quiz and jigsaw are ranked separately and never mixed (Adjustment 3, item 8).
   const [gameType, setGameType] = useState<GameType>('quiz');
   const [category, setCategory] = useState<string | null>(null);
@@ -259,7 +263,7 @@ export default function TeacherLeaderboardScreen() {
           {showLegend && (
             <Card style={styles.legendCard}>
               <BodyStrong style={styles.legendTitle}>{t('trophyGuideIntro')}</BodyStrong>
-              {TROPHY_TIERS.map((tier) => (
+              {trophyTiers.map((tier) => (
                 <View key={tier.trophy} style={styles.legendRow}>
                   <View style={styles.legendRowLabelWrap}>
                     <TrophyGlyph trophy={tier.trophy} />
@@ -267,7 +271,7 @@ export default function TeacherLeaderboardScreen() {
                   </View>
                   <Caption style={styles.legendRowDetail}>
                     {t('legendPointsAndTime', {
-                      points: String(tier.minPoints),
+                      points: String(Math.ceil(tier.minPoints)),
                       time: formatDuration(tier.maxTimeSeconds),
                     })}
                   </Caption>
@@ -275,8 +279,8 @@ export default function TeacherLeaderboardScreen() {
               ))}
               <Caption style={styles.legendFoot}>
                 {t('trophyMaxPossible', {
-                  points: String(COMBINED_MAX_POINTS),
-                  seconds: COMBINED_MAX_TIME_SECONDS.toLocaleString(),
+                  points: String(ceilings.maxPoints),
+                  seconds: ceilings.maxTimeSec.toLocaleString(),
                 })}
               </Caption>
 

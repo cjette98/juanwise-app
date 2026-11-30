@@ -155,6 +155,15 @@ describe('levelScore', () => {
     );
     expect(score).toEqual({ points: 25, maxPoints: 90, done: 2, of: 6 });
   });
+
+  it('counts custom questions in a bigger quiz level: out of 15 × N', () => {
+    const score = levelScore(
+      [attempt({ activityNum: 1, points: 15 }), attempt({ activityNum: 8, points: 10 })],
+      { uid: 'u1', category: 'history', activityType: 'quiz', level: 1 },
+      8,
+    );
+    expect(score).toEqual({ points: 25, maxPoints: 120, done: 2, of: 8 });
+  });
 });
 
 describe('activitySlots', () => {
@@ -170,5 +179,14 @@ describe('activitySlots', () => {
       { category: 'history', activityType: 'quiz', level: 1 },
     );
     expect(slots.map((s) => (s ? s.points : null))).toEqual([10, null, 0, null, null, null]);
+  });
+
+  it('gives one slot per question of a level with custom questions', () => {
+    const slots = activitySlots(
+      [attempt({ activityNum: 7, points: 15 })],
+      { category: 'history', activityType: 'quiz', level: 1 },
+      7,
+    );
+    expect(slots.map((s) => (s ? s.points : null))).toEqual([null, null, null, null, null, null, 15]);
   });
 });

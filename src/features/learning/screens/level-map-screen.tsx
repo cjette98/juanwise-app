@@ -2,6 +2,7 @@ import React from 'react';
 import { TouchableOpacity, View, StyleSheet } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { useGameProgress } from '@/features/learning/context/game-progress-context';
+import { useLevelSize } from '@/features/learning/context/class-content-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Screen, ScreenHeader, Button, Pill, Icon, Display, H2, Caption } from '@/shared/components/ui';
 import { tokens, categoryColor } from '@/shared/theme/tokens';
@@ -78,6 +79,7 @@ export default function LevelMapScreen() {
     ...getProgress(category, activityType, currentLevel),
     ...getExhausted(category, activityType, currentLevel),
   ]).size;
+  const currentSize = useLevelSize(category, activityType, currentLevel);
 
   const cat = categoryColor(category);
   const trailTint = lightenHex(cat.base, 0.55);
@@ -155,7 +157,7 @@ export default function LevelMapScreen() {
                 </TouchableOpacity>
 
                 {isCurrent ? (
-                  <Caption style={[styles.currentCaption, { color: cat.base }]}>{t('doneOfSix', { done: doneInCurrent })}</Caption>
+                  <Caption style={[styles.currentCaption, { color: cat.base }]}>{t('doneOfSix', { done: doneInCurrent, total: currentSize })}</Caption>
                 ) : (
                   <Caption style={unlocked ? styles.nodeLabel : styles.nodeLabelLocked}>{t('levelNum', { n: lvl })}</Caption>
                 )}

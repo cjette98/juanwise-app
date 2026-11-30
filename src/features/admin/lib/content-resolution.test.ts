@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 import type { ApiCategory, ApiQuestion } from '@/shared/api';
 import type { QuizQuestion } from '@/shared/content/quiz-content';
 import {
+  blankQuizQuestion,
+  customQuestionActions,
+  isCustomQuestionNum,
   jigsawSlotKey,
+  questionTypeForLevel,
   rampPieceCount,
   resolveEffectiveCategoryContent,
   resolveEffectiveQuestion,
@@ -245,5 +249,30 @@ describe('resolveJigsawPieceCount', () => {
 
   it('falls back to the ramp with no API category at all', () => {
     expect(resolveJigsawPieceCount(undefined, 2, 2)).toBe(6);
+  });
+});
+
+describe('custom quiz questions', () => {
+  it('treats 7..10 as custom questions', () => {
+    expect([6, 7, 10].map(isCustomQuestionNum)).toEqual([false, true, true]);
+  });
+
+  it('starts a new custom question blank, in the format of its level', () => {
+    expect(questionTypeForLevel(1)).toBe('multiple-choice');
+    expect(questionTypeForLevel(3)).toBe('identification');
+    expect(blankQuizQuestion(2)).toEqual({
+      hint: '',
+      type: 'identification',
+      question: '',
+      correctAnswer: '',
+      explanation: '',
+    });
+    expect(blankQuizQuestion(5)).toMatchObject({ type: 'enumeration', question: '', requiredAnswers: 3 });
+  });
+
+  it('offers "add" below 10 and "delete" only on the last custom question', () => {
+    expect(customQuestionActions(6, 10)).toEqual({ canAdd: true, nextNum: 7, deletableNum: null });
+    expect(customQuestionActions(8, 10)).toEqual({ canAdd: true, nextNum: 9, deletableNum: 8 });
+    expect(customQuestionActions(10, 10)).toEqual({ canAdd: false, nextNum: 11, deletableNum: 10 });
   });
 });

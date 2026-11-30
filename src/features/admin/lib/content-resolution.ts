@@ -11,7 +11,7 @@
  * asset is fine) and pass the result in.
  */
 import type { ApiCategory, ApiJigsawPieceCount, ApiQuestion } from '@/shared/api';
-import type { QuizQuestion } from '@/shared/content/quiz-content';
+import type { QuizQuestion, QuizType } from '@/shared/content/quiz-content';
 import type { Language } from '@/shared/i18n/language-context';
 import { toQuizQuestion } from './question-mapping';
 
@@ -44,6 +44,52 @@ export function rampPieceCount(activityNum: number): ApiJigsawPieceCount {
   if (activityNum <= 2) return 6;
   if (activityNum <= 4) return 9;
   return 12;
+}
+
+/**
+ * Custom Quiz Questions: a quiz level has 6 questions with defaults, and a
+ * teacher may add up to 4 more (7..10). Those have no default — they exist
+ * only as overrides — so they are added in order and only the last can go.
+ */
+export const DEFAULT_QUESTIONS_PER_LEVEL = 6;
+
+export function isCustomQuestionNum(activityNum: number): boolean {
+  return activityNum > DEFAULT_QUESTIONS_PER_LEVEL;
+}
+
+/** The format a level plays: 1 multiple choice, 2-3 identification, 4-5 enumeration. */
+export function questionTypeForLevel(level: number): QuizType {
+  return level === 1 ? 'multiple-choice' : level <= 3 ? 'identification' : 'enumeration';
+}
+
+/** An empty question of the level's type: what the editor starts a new custom question from. */
+export function blankQuizQuestion(level: number): QuizQuestion {
+  const type = questionTypeForLevel(level);
+  return {
+    hint: '',
+    type,
+    question: '',
+    correctAnswer: '',
+    explanation: '',
+    ...(type === 'enumeration' && { requiredAnswers: 3 }),
+  };
+}
+
+/**
+ * Which actions a level's question list offers: "Add question" while the
+ * level has fewer than 10, and "Delete" only on its last custom question
+ * (questions 1-6 keep their revert-to-default action).
+ */
+export function customQuestionActions(size: number, maxSize: number): {
+  canAdd: boolean;
+  nextNum: number;
+  deletableNum: number | null;
+} {
+  return {
+    canAdd: size < maxSize,
+    nextNum: size + 1,
+    deletableNum: size > DEFAULT_QUESTIONS_PER_LEVEL ? size : null,
+  };
 }
 
 /** Only an admin edit (`isOverride: true`) displaces the bundled fallback. */

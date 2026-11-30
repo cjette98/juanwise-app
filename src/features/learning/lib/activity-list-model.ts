@@ -16,8 +16,10 @@ export function getPrimaryActivityAction(
   level: number,
   /** Quiz or jigsaw: the button says "Continue Question 3" or "Continue Puzzle 3". */
   activityType?: string,
+  /** How many activities the level has: 6, or a quiz level's N with custom questions. */
+  size = 6,
 ): PrimaryActivityAction {
-  const nextActivity = [1, 2, 3, 4, 5, 6].find(
+  const nextActivity = Array.from({ length: size }, (_, i) => i + 1).find(
     (activityNum) => !finishedActivityNumbers.includes(activityNum),
   );
 
