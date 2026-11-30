@@ -19,6 +19,8 @@ import { useUser } from '@/features/auth/context/user-context';
 import { toUpsertRequest } from '@/features/admin/lib/question-mapping';
 import type { JigsawSet } from '@/features/admin/lib/jigsaw-slots';
 import {
+  blankQuizQuestion,
+  isCustomQuestionNum,
   resolveEffectiveCategoryContent,
   resolveEffectiveQuestion,
   resolveJigsawPieceCount,
@@ -28,6 +30,7 @@ import {
   type QuestionOverrides,
 } from '@/features/admin/lib/content-resolution';
 import { useLanguage } from '@/shared/i18n/language-context';
+import { quizSize, sizesFromQuestions } from '@/features/results/lib/quiz-sizes';
 
 /**
  * Admin-authored content, scoped to whichever content pack the caller is
@@ -64,7 +67,13 @@ type AdminContentContextType = {
   getPack: (packId: string) => ApiPack | null;
 
   // Quiz question CRUD
+  /**
+   * A custom question (7..10) that has not been added yet comes back blank,
+   * in the level's format — it has no default to fall back to.
+   */
   getEffectiveQuestion: (packId: string, category: string, level: number, activityNum: number) => QuizQuestion;
+  /** How many questions a quiz level of the pack has: 6, or up to 10 with custom ones. */
+  getQuizLevelSize: (packId: string, category: string, level: number) => number;
   isOverridden: (packId: string, category: string, level: number, activityNum: number) => boolean;
   upsertQuestion: (
     packId: string,
@@ -73,6 +82,11 @@ type AdminContentContextType = {
     activityNum: number,
     question: QuizQuestion,
   ) => Promise<ActionResult>;
+  /**
+   * Questions 1-6: reverts to the default. A custom question (7..10): deletes
+   * it — the server allows only the level's last one, and refuses one a
+   * student has answered; its message is passed through.
+   */
   deleteQuestionOverride: (packId: string, category: string, level: number, activityNum: number) => Promise<ActionResult>;
 
   // Jigsaw picture + mini-lesson CRUD (per category, per pack)
@@ -179,10 +193,16 @@ export function AdminContentProvider({ children }: { children: React.ReactNode }
 
   const getEffectiveQuestion: AdminContentContextType['getEffectiveQuestion'] = useCallback(
     (packId, category, level, activityNum) => {
-      const local = getQuizQuestion(category, level, activityNum);
       const api = stateFor(packId).questions[slotId(category, level, activityNum)];
+      if (isCustomQuestionNum(activityNum) && !api?.isOverride) return blankQuizQuestion(level);
+      const local = getQuizQuestion(category, level, activityNum);
       return resolveEffectiveQuestion(local, api);
     },
+    [stateFor],
+  );
+
+  const getQuizLevelSize: AdminContentContextType['getQuizLevelSize'] = useCallback(
+    (packId, category, level) => quizSize(sizesFromQuestions(Object.values(stateFor(packId).questions)), category, level),
     [stateFor],
   );
 
@@ -196,6 +216,18 @@ export function AdminContentProvider({ children }: { children: React.ReactNode }
     setPacks((prev) => {
       const current = prev[packId] ?? EMPTY_PACK_STATE;
       const next = { ...current, questions: { ...current.questions, [api.id]: api } };
+      const merged = { ...prev, [packId]: next };
+      writeCache(packCacheKey(packId), next);
+      return merged;
+    });
+  }, []);
+
+  const dropQuestion = useCallback((packId: string, id: string) => {
+    setPacks((prev) => {
+      const current = prev[packId] ?? EMPTY_PACK_STATE;
+      const questions = { ...current.questions };
+      delete questions[id];
+      const next = { ...current, questions };
       const merged = { ...prev, [packId]: next };
       writeCache(packCacheKey(packId), next);
       return merged;
@@ -245,13 +277,18 @@ export function AdminContentProvider({ children }: { children: React.ReactNode }
     async (packId, category, level, activityNum) => {
       try {
         const reverted = await contentApi.revertQuestion(packId, category as ApiCategoryKey, level, activityNum);
+        // A custom question has no default: the server deletes it (204).
+        if (!reverted) {
+          if (mounted.current) dropQuestion(packId, slotId(category, level, activityNum));
+          return { success: true, message: t('customQuestionDeletedMsg') };
+        }
         if (mounted.current) storeQuestion(packId, reverted);
         return { success: true, message: t('questionRevertedMsg') };
       } catch (err) {
         return { success: false, message: errorMessage(err, t('questionRemoveFailedMsg')) };
       }
     },
-    [storeQuestion, t],
+    [storeQuestion, dropQuestion, t],
   );
 
   const getEffectiveCategoryContent: AdminContentContextType['getEffectiveCategoryContent'] = useCallback(
@@ -407,6 +444,7 @@ export function AdminContentProvider({ children }: { children: React.ReactNode }
       refreshPack,
       getPack,
       getEffectiveQuestion,
+      getQuizLevelSize,
       isOverridden,
       upsertQuestion,
       deleteQuestionOverride,
@@ -423,7 +461,7 @@ export function AdminContentProvider({ children }: { children: React.ReactNode }
       setShowMiniLesson,
     }),
     [
-      isPackReady, error, ensurePackLoaded, refreshPack, getPack, getEffectiveQuestion, isOverridden,
+      isPackReady, error, ensurePackLoaded, refreshPack, getPack, getEffectiveQuestion, getQuizLevelSize, isOverridden,
       upsertQuestion, deleteQuestionOverride, getEffectiveCategoryContent, getCategoryContexts, getJigsawPieceCount,
       setCategoryImageUri, setCategoryContext, resetCategoryImage, uploadQuestionImage,
       getJigsawSet, saveJigsawSet, uploadJigsawImage, setShowMiniLesson,

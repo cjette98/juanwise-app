@@ -325,8 +325,18 @@ export const contentApi = {
     });
   },
 
-  /** Reverts to the seeded default; 404s when there was no override. */
-  revertQuestion(packId: string, category: ApiCategoryKey, level: number, activityNum: number): Promise<ApiQuestion> {
+  /**
+   * Questions 1-6: reverts to the seeded default; 404s when there was no
+   * override. A custom question (7..10) has no default, so this deletes it
+   * and resolves to `null` (204) — only the level's last one, and never one a
+   * student has answered (409 with the reason).
+   */
+  revertQuestion(
+    packId: string,
+    category: ApiCategoryKey,
+    level: number,
+    activityNum: number,
+  ): Promise<ApiQuestion | null> {
     return request(`/packs/${encodeURIComponent(packId)}/questions/${category}/${level}/${activityNum}`, {
       method: 'DELETE',
     });

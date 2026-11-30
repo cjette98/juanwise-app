@@ -9,9 +9,10 @@ import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useLanguage } from '@/shared/i18n/language-context';
 import { CATEGORY_META as CATEGORIES } from '@/shared/content/category-meta';
 import { readableColumn } from '@/shared/theme/layout';
+import { customQuestionActions, isCustomQuestionNum } from '@/features/admin/lib/content-resolution';
+import { activityNumbers, QUIZ_MAX_ACTIVITIES_PER_LEVEL } from '@/features/results/lib/quiz-sizes';
 
 const LEVELS = [1, 2, 3, 4, 5];
-const ACTIVITIES = [1, 2, 3, 4, 5, 6];
 
 export default function AdminContentManagerScreen() {
   const router = useRouter();
@@ -27,6 +28,7 @@ export default function AdminContentManagerScreen() {
     ensurePackLoaded,
     getPack,
     getEffectiveQuestion,
+    getQuizLevelSize,
     isOverridden,
     deleteQuestionOverride,
     setShowMiniLesson,
@@ -50,6 +52,15 @@ export default function AdminContentManagerScreen() {
   const pack = getPack(packId);
 
   const activeCategory = CATEGORIES.find((c) => c.key === category)!;
+  // Questions 1-6 plus any custom ones (Custom Quiz Questions, quiz only).
+  const size = getQuizLevelSize(packId, category, level);
+  const actions = customQuestionActions(size, QUIZ_MAX_ACTIVITIES_PER_LEVEL);
+
+  const openEditor = (activityNum: number) =>
+    router.navigate({
+      pathname: '/question-editor',
+      params: { packId, category, level, activityNum, categoryColor: activeCategory.color, categoryLabel: t(activeCategory.labelKey) },
+    });
 
   const handleDelete = (activityNum: number) => {
     Alert.alert(
@@ -59,6 +70,27 @@ export default function AdminContentManagerScreen() {
         { text: t('cancelBtn'), style: 'cancel' },
         {
           text: t('removeBtn'),
+          style: 'destructive',
+          onPress: async () => {
+            const result = await deleteQuestionOverride(packId, category, level, activityNum);
+            if (!result.success) Alert.alert(t('adminRemoveFailedTitle'), result.message);
+          },
+        },
+      ]
+    );
+  };
+
+  // A custom question has no default to go back to, so it is deleted. The
+  // server refuses all but the last one, and any a student has answered; its
+  // reason is shown as is.
+  const handleDeleteCustom = (activityNum: number) => {
+    Alert.alert(
+      t('deleteCustomQuestionTitle', { num: activityNum }),
+      t('deleteCustomQuestionMsg', { num: activityNum, remaining: activityNum - 1 }),
+      [
+        { text: t('cancelBtn'), style: 'cancel' },
+        {
+          text: t('deleteBtn'),
           style: 'destructive',
           onPress: async () => {
             const result = await deleteQuestionOverride(packId, category, level, activityNum);
@@ -145,14 +177,19 @@ export default function AdminContentManagerScreen() {
       )}
 
       <ScrollView contentContainerStyle={[styles.list, readableColumn]}>
-        {ready && ACTIVITIES.map((num) => {
+        {ready && activityNumbers(size).map((num) => {
           const q = getEffectiveQuestion(packId, category, level, num);
           const custom = isOverridden(packId, category, level, num);
+          const added = isCustomQuestionNum(num);
           return (
             <View key={num} style={styles.card}>
               <View style={styles.cardTop}>
                 <H3 style={styles.cardTitle}>{t('questionNumShort', { num })}</H3>
-                {custom ? (
+                {added ? (
+                  <View style={styles.addedBadge}>
+                    <Caption style={styles.customBadgeText}>{t('addedQuestionBadge')}</Caption>
+                  </View>
+                ) : custom ? (
                   <View style={styles.customBadge}>
                     <Caption style={styles.customBadgeText}>{t('customBadge')}</Caption>
                   </View>
@@ -167,15 +204,19 @@ export default function AdminContentManagerScreen() {
               <View style={styles.cardActions}>
                 <TouchableOpacity
                   style={[styles.actionBtn, { backgroundColor: activeCategory.color }]}
-                  onPress={() =>
-                    router.navigate({ pathname: '/question-editor', params: { packId, category, level, activityNum: num, categoryColor: activeCategory.color, categoryLabel: t(activeCategory.labelKey) } })
-                  }
+                  onPress={() => openEditor(num)}
                 >
                   <Ionicons name="create-outline" size={16} color="#FFF" />
                   <Caption style={styles.actionBtnText}>{t('editBtn')}</Caption>
                 </TouchableOpacity>
-                {custom && (
+                {custom && !added && (
                   <TouchableOpacity style={[styles.actionBtn, styles.deleteBtn]} onPress={() => handleDelete(num)}>
+                    <Ionicons name="trash-outline" size={16} color="#FFF" />
+                    <Caption style={styles.actionBtnText}>{t('deleteBtn')}</Caption>
+                  </TouchableOpacity>
+                )}
+                {num === actions.deletableNum && (
+                  <TouchableOpacity style={[styles.actionBtn, styles.deleteBtn]} onPress={() => handleDeleteCustom(num)}>
                     <Ionicons name="trash-outline" size={16} color="#FFF" />
                     <Caption style={styles.actionBtnText}>{t('deleteBtn')}</Caption>
                   </TouchableOpacity>
@@ -184,6 +225,25 @@ export default function AdminContentManagerScreen() {
             </View>
           );
         })}
+        {ready && (
+          <View style={styles.addCard}>
+            {actions.canAdd ? (
+              <TouchableOpacity
+                style={[styles.actionBtn, styles.addBtn, { borderColor: activeCategory.color }]}
+                onPress={() => openEditor(actions.nextNum)}
+                accessibilityRole="button"
+              >
+                <Ionicons name="add-circle-outline" size={18} color={activeCategory.color} />
+                <Caption style={[styles.addBtnText, { color: activeCategory.color }]}>
+                  {t('addQuestionBtn', { num: actions.nextNum })}
+                </Caption>
+              </TouchableOpacity>
+            ) : (
+              <Caption style={styles.addNote}>{t('customQuestionsFull', { max: QUIZ_MAX_ACTIVITIES_PER_LEVEL })}</Caption>
+            )}
+            <Caption style={styles.addNote}>{t('customQuestionsNote', { max: QUIZ_MAX_ACTIVITIES_PER_LEVEL })}</Caption>
+          </View>
+        )}
       </ScrollView>
     </SafeAreaView>
   );
@@ -246,5 +306,10 @@ const styles = StyleSheet.create({
   cardActions: { flexDirection: 'row', gap: 8 },
   actionBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 14 },
   deleteBtn: { backgroundColor: '#C4304A' },
+  addedBadge: { backgroundColor: '#3B7DD8', borderRadius: 10, paddingHorizontal: 8, paddingVertical: 2 },
+  addCard: { gap: 8, paddingVertical: 4 },
+  addBtn: { alignSelf: 'flex-start', backgroundColor: '#FFF', borderWidth: 1.5, borderStyle: 'dashed' },
+  addBtnText: { fontFamily: tokens.font.bodyBold },
+  addNote: { color: '#8E8E93' },
   actionBtnText: { color: '#FFF', fontFamily: tokens.font.bodyBold },
 });
