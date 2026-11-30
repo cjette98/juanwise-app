@@ -8,6 +8,8 @@ import * as ImagePicker from 'expo-image-picker';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAdminContent } from '@/features/admin/context/admin-content-context';
 import { ClearableTextInput } from '@/features/admin/components/clearable-text-input';
+import { SameAnswerCheckbox } from '@/features/admin/components/same-answer-checkbox';
+import { isSameAnswer, removeFlag, sameFlags, setFlag, toggleSameAnswer } from '@/features/admin/lib/same-answer';
 import { QuizType, MIN_ENUMERATION_POOL, type QuizQuestion } from '@/shared/content/quiz-content';
 import { validateQuestionDraft, type LangDraft } from '@/features/admin/lib/question-validation';
 import { useRouter, useLocalSearchParams } from 'expo-router';
@@ -59,6 +61,67 @@ function LangColumns({ withRemove }: { withRemove?: boolean }) {
       {withRemove && <View style={styles.removeSpacer} />}
     </View>
   );
+}
+
+/**
+ * One answer, as an English and a Tagalog input side by side with the
+ * "same answer" box beneath. Ticked, the pair collapses to one full-width
+ * input whose text `onBoth` writes to both languages.
+ */
+function BilingualAnswerRow(props: {
+  enValue: string;
+  tlValue: string;
+  onEn: (v: string) => void;
+  onTl: (v: string) => void;
+  onBoth: (v: string) => void;
+  same: boolean;
+  onSameChange: (next: boolean) => void;
+  placeholder?: string;
+  onRemove?: () => void;
+  /** The ✕-to-clear input (choices, correct answer) rather than a plain one (pool, accepted answers). */
+  clearable?: boolean;
+}) {
+  const { enValue, tlValue, onEn, onTl, onBoth, same, onSameChange, placeholder, onRemove, clearable } = props;
+  const Field = clearable ? ClearableTextInput : TextInput;
+  const rowInput = [styles.input, styles.rowInput];
+  return (
+    <>
+      <View style={styles.poolRow}>
+        {same ? (
+          <View style={styles.langColumn}>
+            <Field style={rowInput} value={enValue} onChangeText={onBoth} placeholder={placeholder} />
+          </View>
+        ) : (
+          <>
+            <View style={styles.langColumn}>
+              <Field style={rowInput} value={enValue} onChangeText={onEn} placeholder={placeholder} />
+            </View>
+            <View style={styles.langColumn}>
+              <Field style={rowInput} value={tlValue} onChangeText={onTl} placeholder={placeholder} />
+            </View>
+          </>
+        )}
+        {onRemove && (
+          <TouchableOpacity style={styles.removePoolButton} onPress={onRemove}>
+            <Caption style={styles.removePoolButtonText}>✕</Caption>
+          </TouchableOpacity>
+        )}
+      </View>
+      <SameAnswerCheckbox checked={same} onChange={onSameChange} />
+    </>
+  );
+}
+
+type AnswerList = 'choices' | 'answerPool' | 'acceptedAnswers';
+
+/** Which answer rows start with "same answer" ticked: those whose two languages already match. */
+function initialSame(d: { tl: LangDraft; en: LangDraft }): Record<AnswerList, boolean[]> & { correctAnswer: boolean } {
+  return {
+    choices: sameFlags(d.en.choices, d.tl.choices),
+    answerPool: sameFlags(d.en.answerPool, d.tl.answerPool),
+    acceptedAnswers: sameFlags(d.en.acceptedAnswers, d.tl.acceptedAnswers),
+    correctAnswer: isSameAnswer(d.en.correctAnswer, d.tl.correctAnswer),
+  };
 }
 
 const pad = (list: string[], length: number) => [...list, ...Array.from({ length: Math.max(0, length - list.length) }, () => '')];
@@ -121,6 +184,10 @@ export default function QuestionEditorScreen() {
   // in one language pairs with row i in the other.
   const [tl, setTl] = useState<LangDraft>(() => initialDrafts(existing).tl);
   const [en, setEn] = useState<LangDraft>(() => initialDrafts(existing).en);
+  // "Same answer in English and Tagalog", per answer row. UI-only: never
+  // saved, read back from the text (both languages equal) on open, and kept
+  // index-paired with the lists above as rows are added and removed.
+  const [same, setSame] = useState(() => initialSame(initialDrafts(existing)));
   const [requiredAnswers, setRequiredAnswers] = useState(String(existing.requiredAnswers ?? 3));
   // The picture that illustrates the mini-lesson. Held in the draft until the
   // admin saves, because the URL is stored on the question, not uploaded to it.
@@ -185,9 +252,36 @@ export default function QuestionEditorScreen() {
     setField(lang, { [key]: list });
   };
 
+  /** Writes one value to both languages, for a row whose "same answer" box is ticked. */
+  const updateListItemBoth = (key: AnswerList, i: number, val: string) => {
+    const write = (prev: LangDraft) => ({ ...prev, [key]: prev[key].map((v, idx) => (idx === i ? val : v)) });
+    setTl(write);
+    setEn(write);
+  };
+
+  const setListSame = (key: AnswerList, i: number, checked: boolean) => {
+    const next = toggleSameAnswer(checked, en[key][i] ?? '', tl[key][i] ?? '');
+    updateListItem('en', key, i, next.en);
+    updateListItem('tl', key, i, next.tl);
+    setSame((prev) => ({ ...prev, [key]: setFlag(prev[key], i, checked) }));
+  };
+
+  const setCorrectBoth = (val: string) => {
+    setField('en', { correctAnswer: val });
+    setField('tl', { correctAnswer: val });
+  };
+
+  const setCorrectSame = (checked: boolean) => {
+    const next = toggleSameAnswer(checked, en.correctAnswer, tl.correctAnswer);
+    setField('en', { correctAnswer: next.en });
+    setField('tl', { correctAnswer: next.tl });
+    setSame((prev) => ({ ...prev, correctAnswer: checked }));
+  };
+
   const addPoolSlot = () => {
     setTl((prev) => ({ ...prev, answerPool: [...prev.answerPool, ''] }));
     setEn((prev) => ({ ...prev, answerPool: [...prev.answerPool, ''] }));
+    setSame((prev) => ({ ...prev, answerPool: [...prev.answerPool, false] }));
   };
 
   const removePoolSlot = (i: number) => {
@@ -198,6 +292,7 @@ export default function QuestionEditorScreen() {
     const drop = (prev: LangDraft) => ({ ...prev, answerPool: prev.answerPool.filter((_, idx) => idx !== i) });
     setTl(drop);
     setEn(drop);
+    setSame((prev) => ({ ...prev, answerPool: removeFlag(prev.answerPool, i) }));
   };
 
   const addAcceptedAnswer = () => {
@@ -207,12 +302,14 @@ export default function QuestionEditorScreen() {
     }
     setTl((prev) => ({ ...prev, acceptedAnswers: [...prev.acceptedAnswers, ''] }));
     setEn((prev) => ({ ...prev, acceptedAnswers: [...prev.acceptedAnswers, ''] }));
+    setSame((prev) => ({ ...prev, acceptedAnswers: [...prev.acceptedAnswers, false] }));
   };
 
   const removeAcceptedAnswer = (i: number) => {
     const drop = (prev: LangDraft) => ({ ...prev, acceptedAnswers: prev.acceptedAnswers.filter((_, idx) => idx !== i) });
     setTl(drop);
     setEn(drop);
+    setSame((prev) => ({ ...prev, acceptedAnswers: removeFlag(prev.acceptedAnswers, i) }));
   };
 
   // Only the fields the *current* type owns are inspected, so leftovers from a
@@ -239,6 +336,12 @@ export default function QuestionEditorScreen() {
     });
     setTl(clear);
     setEn(clear);
+    setSame({
+      choices: [false, false, false, false],
+      correctAnswer: false,
+      answerPool: Array.from({ length: MIN_ENUMERATION_POOL }, () => false),
+      acceptedAnswers: [],
+    });
     setRequiredAnswers('3');
   };
 
@@ -372,24 +475,18 @@ export default function QuestionEditorScreen() {
             <Caption style={styles.label}>{t('choicesLabel')}</Caption>
             <LangColumns />
             {tl.choices.map((_, i) => (
-              <View key={i} style={styles.poolRow}>
-                <View style={styles.langColumn}>
-                  <ClearableTextInput
-                    style={styles.input}
-                    value={en.choices[i]}
-                    onChangeText={(val) => updateListItem('en', 'choices', i, val)}
-                    placeholder={t('choicePlaceholder', { n: i + 1 })}
-                  />
-                </View>
-                <View style={styles.langColumn}>
-                  <ClearableTextInput
-                    style={styles.input}
-                    value={tl.choices[i]}
-                    onChangeText={(val) => updateListItem('tl', 'choices', i, val)}
-                    placeholder={t('choicePlaceholder', { n: i + 1 })}
-                  />
-                </View>
-              </View>
+              <BilingualAnswerRow
+                key={i}
+                clearable
+                enValue={en.choices[i]}
+                tlValue={tl.choices[i]}
+                onEn={(val) => updateListItem('en', 'choices', i, val)}
+                onTl={(val) => updateListItem('tl', 'choices', i, val)}
+                onBoth={(val) => updateListItemBoth('choices', i, val)}
+                same={!!same.choices[i]}
+                onSameChange={(checked) => setListSame('choices', i, checked)}
+                placeholder={t('choicePlaceholder', { n: i + 1 })}
+              />
             ))}
           </>
         )}
@@ -414,23 +511,18 @@ export default function QuestionEditorScreen() {
             </View>
             <LangColumns withRemove />
             {tl.answerPool.map((_, i) => (
-              <View key={i} style={styles.poolRow}>
-                <TextInput
-                  style={[styles.input, styles.langColumn]}
-                  value={en.answerPool[i]}
-                  onChangeText={(text) => updateListItem('en', 'answerPool', i, text)}
-                  placeholder={t('poolAnswerPlaceholder', { n: i + 1 })}
-                />
-                <TextInput
-                  style={[styles.input, styles.langColumn]}
-                  value={tl.answerPool[i]}
-                  onChangeText={(text) => updateListItem('tl', 'answerPool', i, text)}
-                  placeholder={t('poolAnswerPlaceholder', { n: i + 1 })}
-                />
-                <TouchableOpacity style={styles.removePoolButton} onPress={() => removePoolSlot(i)}>
-                  <Caption style={styles.removePoolButtonText}>✕</Caption>
-                </TouchableOpacity>
-              </View>
+              <BilingualAnswerRow
+                key={i}
+                enValue={en.answerPool[i]}
+                tlValue={tl.answerPool[i]}
+                onEn={(text) => updateListItem('en', 'answerPool', i, text)}
+                onTl={(text) => updateListItem('tl', 'answerPool', i, text)}
+                onBoth={(text) => updateListItemBoth('answerPool', i, text)}
+                same={!!same.answerPool[i]}
+                onSameChange={(checked) => setListSame('answerPool', i, checked)}
+                placeholder={t('poolAnswerPlaceholder', { n: i + 1 })}
+                onRemove={() => removePoolSlot(i)}
+              />
             ))}
             <TouchableOpacity style={styles.addPoolButton} onPress={addPoolSlot}>
               <Caption style={styles.addPoolButtonText}>{t('addPoolAnswerBtn')}</Caption>
@@ -439,14 +531,21 @@ export default function QuestionEditorScreen() {
         )}
 
         {type !== 'enumeration' && (
-          <BilingualInput
-            label={t('correctAnswerLabel')}
-            enValue={en.correctAnswer}
-            tlValue={tl.correctAnswer}
-            onEn={(v) => setField('en', { correctAnswer: v })}
-            onTl={(v) => setField('tl', { correctAnswer: v })}
-            placeholder={t('correctAnswerPlaceholder')}
-          />
+          <>
+            <Caption style={styles.label}>{t('correctAnswerLabel')}</Caption>
+            <LangColumns />
+            <BilingualAnswerRow
+              clearable
+              enValue={en.correctAnswer}
+              tlValue={tl.correctAnswer}
+              onEn={(v) => setField('en', { correctAnswer: v })}
+              onTl={(v) => setField('tl', { correctAnswer: v })}
+              onBoth={setCorrectBoth}
+              same={same.correctAnswer}
+              onSameChange={setCorrectSame}
+              placeholder={t('correctAnswerPlaceholder')}
+            />
+          </>
         )}
 
         {type === 'identification' && (
@@ -463,23 +562,18 @@ export default function QuestionEditorScreen() {
             <Caption style={styles.helperNote}>{t('acceptedAnswersNote')}</Caption>
             {tl.acceptedAnswers.length > 0 && <LangColumns withRemove />}
             {tl.acceptedAnswers.map((_, i) => (
-              <View key={i} style={styles.poolRow}>
-                <TextInput
-                  style={[styles.input, styles.langColumn]}
-                  value={en.acceptedAnswers[i]}
-                  onChangeText={(text) => updateListItem('en', 'acceptedAnswers', i, text)}
-                  placeholder={t('otherAcceptedPlaceholder', { n: i + 1 })}
-                />
-                <TextInput
-                  style={[styles.input, styles.langColumn]}
-                  value={tl.acceptedAnswers[i]}
-                  onChangeText={(text) => updateListItem('tl', 'acceptedAnswers', i, text)}
-                  placeholder={t('otherAcceptedPlaceholder', { n: i + 1 })}
-                />
-                <TouchableOpacity style={styles.removePoolButton} onPress={() => removeAcceptedAnswer(i)}>
-                  <Caption style={styles.removePoolButtonText}>✕</Caption>
-                </TouchableOpacity>
-              </View>
+              <BilingualAnswerRow
+                key={i}
+                enValue={en.acceptedAnswers[i]}
+                tlValue={tl.acceptedAnswers[i]}
+                onEn={(text) => updateListItem('en', 'acceptedAnswers', i, text)}
+                onTl={(text) => updateListItem('tl', 'acceptedAnswers', i, text)}
+                onBoth={(text) => updateListItemBoth('acceptedAnswers', i, text)}
+                same={!!same.acceptedAnswers[i]}
+                onSameChange={(checked) => setListSame('acceptedAnswers', i, checked)}
+                placeholder={t('otherAcceptedPlaceholder', { n: i + 1 })}
+                onRemove={() => removeAcceptedAnswer(i)}
+              />
             ))}
             <TouchableOpacity style={styles.addPoolButton} onPress={addAcceptedAnswer}>
               <Caption style={styles.addPoolButtonText}>{t('addAcceptedBtn')}</Caption>
@@ -590,6 +684,7 @@ const styles = StyleSheet.create({
   poolCount: { color: '#3E9E4F', fontFamily: tokens.font.bodyBold },
   poolRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   langColumn: { flex: 1, marginBottom: 8 },
+  rowInput: { marginBottom: 0 },
   langLabel: { fontFamily: tokens.font.bodyBold, color: '#8E8E93', marginBottom: 4 },
   removeSpacer: { width: 30 },
   removePoolButton: {
