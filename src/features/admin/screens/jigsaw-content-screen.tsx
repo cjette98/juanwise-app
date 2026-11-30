@@ -33,7 +33,7 @@ const slotKey = (level: number, activityNum: number) => `${level}_${activityNum}
  * Jigsaw content for one pack, the teacher app's match for the web console
  * (Correction 1, N1). Per category: every level and its six activities, each
  * with a preview cut the way students will play it, its own picture, its own
- * cut of 6, 9 or 12 pieces, and the name, definition and mini-lesson shown when
+ * cut of 6, 9, 12 or 24 pieces, and the name, definition and mini-lesson shown when
  * the puzzle is finished. Below that, the category picture and mini-lesson,
  * which play in any activity without a picture of its own.
  */

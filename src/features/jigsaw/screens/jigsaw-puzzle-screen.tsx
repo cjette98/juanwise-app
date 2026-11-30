@@ -38,6 +38,7 @@ const ACTIVITY_DURATION = JIGSAW_TIME_BUDGET_SECONDS;
 function getGrid(pieceCount: number) {
   if (pieceCount === 6) return { rows: 2, cols: 3 };
   if (pieceCount === 9) return { rows: 3, cols: 3 };
+  if (pieceCount === 24) return { rows: 4, cols: 6 };
   return { rows: 3, cols: 4 };
 }
 
