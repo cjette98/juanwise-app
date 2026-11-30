@@ -665,6 +665,9 @@ const en = {
   puzzleNumShort: 'Puzzle {num}',
   quizPlaySubtitle: '{type} · {difficulty} · Question {num}',
   scoringAnswer: 'Checking your answer…',
+  // Answer Mode: the 10-second window to change or confirm an answer.
+  confirmAnswerBtn: 'Confirm answer',
+  answerWindowHint: 'Change your answer or confirm · {n}s',
   scoringPuzzle: 'Puzzle complete — scoring it now…',
   levelSubtitle: '{label} · {mode}',
 
@@ -1420,6 +1423,8 @@ const tl: Record<TranslationKey, string> = {
   puzzleNumShort: 'Puzzle {num}',
   quizPlaySubtitle: '{type} · {difficulty} · Tanong {num}',
   scoringAnswer: 'Sinusuri ang iyong sagot…',
+  confirmAnswerBtn: 'Kumpirmahin ang sagot',
+  answerWindowHint: 'Palitan o kumpirmahin ang sagot · {n}s',
   scoringPuzzle: 'Buo na ang puzzle — binibilang na ang puntos…',
   levelSubtitle: '{label} · {mode}',
 
